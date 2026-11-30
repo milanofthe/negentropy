@@ -11,7 +11,7 @@ from negentropy.finding import ToolError
 
 PACKAGE = Path(__file__).resolve().parent
 SELECTOR_KEYS = {
-    "language", "rule", "line", "file", "files", "allow", "names", "after_subject",
+    "language", "rule", "line", "file", "files", "allow", "names", "after_subject", "prose",
     "matches", "unless", "in", "not_in", "detail", "digits_over", "digits_up_to",
 }
 SHARED_KEYS = {"matches", "unless", "in", "not_in", "detail", "digits_over", "digits_up_to"}
@@ -37,6 +37,7 @@ class Selector:
     allow: str | None = None
     names: bool = False
     after_subject: bool = False
+    prose: bool = False
     matches: re.Pattern | None = None
     unless: tuple[re.Pattern, ...] = ()
     within: tuple[str, ...] = ()
@@ -62,6 +63,7 @@ class Selector:
             allow=raw.get("allow"),
             names=bool(raw.get("names")),
             after_subject=bool(raw.get("after_subject")),
+            prose=bool(raw.get("prose")),
             matches=re.compile(merged["matches"]) if "matches" in merged else None,
             unless=tuple(re.compile(text) for text in listed(shared.get("unless")) + listed(raw.get("unless"))),
             within=listed(shared.get("in")) + listed(raw.get("in")),

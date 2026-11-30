@@ -22,6 +22,10 @@ def root_of(directory: Path) -> Path:
     return Path(git(directory, "rev-parse", "--show-toplevel").strip())
 
 
+def inside_repository(directory: Path) -> bool:
+    return subprocess.run(["git", "rev-parse", "--git-dir"], cwd=directory, capture_output=True).returncode == 0
+
+
 def has_revision(root: Path, revision: str) -> bool:
     done = subprocess.run(
         ["git", "rev-parse", "--verify", "--quiet", f"{revision}^{{commit}}"], cwd=root, capture_output=True

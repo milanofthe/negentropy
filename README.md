@@ -1,6 +1,6 @@
 # negentropy
 
-negentropy is a set of checks that keep a codebase from decaying while agents and people change it.
+negentropy is a set of checks against the decay of a codebase that agents and people change.
 
 ![negentropy runs its checks on a codebase and returns the findings as a checklist](docs/negentropy.svg)
 
@@ -70,12 +70,18 @@ where each of these changes needs a reason.
 
 negentropy runs in two places. It installs no hooks and never runs by itself.
 
-- In CI before a merge: add the step `uses: milanofthe/negentropy@v1.14.0` after a checkout with
+- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.15.0` after a checkout with
   `fetch-depth: 0`. The step writes the report and the list of `negentropy changes` to the summary of
   the run.
-- By hand in a checkout: `negentropy check` reports the whole codebase. `negentropy check --against
+- By hand in a checkout, `negentropy check` reports the whole codebase. `negentropy check --against
   origin/main` passes if no check has more findings than at that revision, so that a cleanup can
   proceed in steps. `negentropy commits origin/main..HEAD` checks the commit messages of a branch
-  before it is pushed.
+  before it is pushed. `negentropy text FILE` checks a text before it is posted, for example a pull
+  request description, an issue comment or the text of a slide, and `negentropy text -` reads the
+  text from standard input. It also runs outside a repository.
+
+The checks of text find characters outside ASCII, an AI tool named as an author, a colon in place of a
+verb and a sentence that gives software a will or a memory. Code blocks, tables, headings, block
+quotes, inline code and text in double quotes are not checked for the last two.
 
 negentropy is released under the MIT license.

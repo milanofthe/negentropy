@@ -28,8 +28,8 @@ phases:
     reason: Clean up comments and characters last, because they describe code that the earlier phases change.
     checks: [doc-comment, comment, long-name, characters]
   - name: history
-    reason: These findings concern commit messages and pull requests, not the codebase.
-    checks: [commit-message, attribution]
+    reason: These findings concern commit messages, pull requests and other text, not the codebase.
+    checks: [commit-message, attribution, agency, colon]
 own_phase: restructure
 reported: >-
   These findings are reported and not resolved. The owner of the repository decides for each one
