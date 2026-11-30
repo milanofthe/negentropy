@@ -1,0 +1,10 @@
+name: agency
+subject: [text]
+message: >-
+  This sentence gives software, a model or an algorithm a will or a memory, as in "the solver
+  decides" or "the simulator kept its statistics". Software does not want, decide, wait or keep
+  anything. State what is computed, stored or measured, with its quantity and its condition, for
+  example "the step is halved when the local error exceeds the tolerance".
+select:
+  - prose: true
+    line: '(?i)\b(?:solver|simulator|model|algorithm|function|method|program|compiler|code|layer|report|engine|kernel|library|binary|tool|parser|cascade|test|check|script|query|pipeline|scheduler|optimizer|network)s?\b(?:\s+\w+){0,2}?\s+(?:(?:wants?|decides?|tries|waits?|pays?|keeps?|knows?|prefers?|refuses?|hesitates?|believes?|thinks?|likes?|struggles?|insists?|chooses?|cares?|hopes?|forgets?|remembers?|learns?|understands?)\b|(?:wanted|decided|tried|waited|paid|kept|knew|preferred|refused|chose|forgot|learned)\s+(?:its|their|the|a|an|to|that)\b)'

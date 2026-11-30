@@ -191,6 +191,25 @@ def test_a_commit_message_is_one_line_and_names_no_tool_as_author(repo):
     assert [f.check for f in messages.of_history(book, repo, "main..HEAD")] == ["commit-message"]
 
 
+def test_a_text_gives_software_no_will_and_puts_no_colon_in_place_of_a_verb(repo, tmp_path, monkeypatch):
+    book = Rulebook.load(repo, Config())
+
+    def checked(text):
+        return {(finding.check, finding.line) for finding in messages.of_text(book, "text", "comment", text)}
+
+    written = "The simulator kept its run statistics.\n- Overhead: 4 percent\nResult: the run is slower.\n"
+    assert checked(written) == {("agency", 1), ("colon", 2), ("colon", 3)}
+    kept = (
+        "The step is halved when the error exceeds the tolerance.\nDead code kept for later.\n"
+        "| step: halved |\n```\nresult: slower\n```\n    result: slower\n## Result: slower\n"
+    )
+    assert checked(kept) == set()
+
+    (tmp_path / "comment.txt").write_text(written, encoding="utf-8")
+    monkeypatch.chdir(tmp_path)
+    assert main(["text", "comment.txt"]) == 1
+
+
 def test_the_report_is_a_checklist_in_the_order_to_fix(repo, monkeypatch, capsys):
     write(repo, {"a.py": "x = 1  # why\n# and\n# more\ny = 2\n# again\n", "PLAN.md": "plan\n"})
     monkeypatch.chdir(repo)

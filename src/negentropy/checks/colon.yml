@@ -1,0 +1,11 @@
+name: colon
+subject: [text]
+message: >-
+  This line puts a colon where a verb belongs, as in "- Overhead: 4 percent" or "Result: the run is
+  slower". Write a full sentence with a subject and a finite verb, for example "- The overhead is 4
+  percent." A table or a code block may keep its labels.
+select:
+  - prose: true
+    line: '^\s*(?:[-*+]|\d+\.)\s+(?:\*\*)?[A-Za-z`][^:|]{0,50}?(?:\*\*)?:(?:\*\*)?\s+\S'
+  - prose: true
+    line: '^(?:\*\*)?[A-Z][\w` -]{0,40}?(?:\*\*)?:(?:\*\*)?\s+\S'

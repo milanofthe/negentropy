@@ -6,7 +6,7 @@ import tempfile
 from pathlib import Path
 
 from negentropy import changes, messages
-from negentropy.codebase import Codebase, changed_since, export, has_revision, root_of
+from negentropy.codebase import Codebase, changed_since, export, has_revision, inside_repository, root_of
 from negentropy.config import Config
 from negentropy.engine import Engine
 from negentropy.finding import Finding, ToolError
@@ -28,13 +28,21 @@ def parser() -> argparse.ArgumentParser:
     history.add_argument("--description", default="", help="the description of the pull request")
     changed = commands.add_parser("changes", help="list the changes since a revision that the owner reviews")
     changed.add_argument("revision")
+    text = commands.add_parser("text", help="check text files, such as an issue comment, before they are posted")
+    text.add_argument("paths", nargs="+", metavar="PATH", help="a text file, or - for standard input")
     return top
+
+
+def read(path: str) -> str:
+    return sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
 
 
 def run(args: argparse.Namespace, root: Path, book: Rulebook, config: Config) -> list[Finding]:
     if args.command in (None, "check", "next"):
         return Engine(Codebase(root, config), book).findings()
     allowed = config.characters
+    if args.command == "text":
+        return [found for path in args.paths for found in messages.of_text(book, "text", path, read(path), allowed)]
     return (
         messages.of_history(book, root, args.revisions, allowed)
         + messages.of_text(book, "text", "pull request title", args.title, allowed)
@@ -71,10 +79,10 @@ def compared(found: list[Finding], root: Path, revision: str, book: Rulebook, co
 def main(argv: list[str] | None = None) -> int:
     sys.stdout.reconfigure(encoding="utf-8", errors="backslashreplace")
     try:
-        root = root_of(Path.cwd())
+        args = parser().parse_args(argv)
+        root = Path.cwd() if args.command == "text" and not inside_repository(Path.cwd()) else root_of(Path.cwd())
         config = Config.load(root)
         book = Rulebook.load(root, config)
-        args = parser().parse_args(argv)
         if args.command == "changes":
             print(changes.report(root, args.revision), flush=True)
             return 0
