@@ -202,6 +202,7 @@ def test_a_text_gives_software_no_will_and_puts_no_colon_in_place_of_a_verb(repo
     kept = (
         "The step is halved when the error exceeds the tolerance.\nDead code kept for later.\n"
         "| step: halved |\n```\nresult: slower\n```\n    result: slower\n## Result: slower\n"
+        'The message cites "the solver decides" and `kept: the statistics`.\n'
     )
     assert checked(kept) == set()
 

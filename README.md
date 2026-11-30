@@ -81,7 +81,7 @@ negentropy runs in two places. It installs no hooks and never runs by itself.
   text from standard input. It also runs outside a repository.
 
 The checks of text find characters outside ASCII, an AI tool named as an author, a colon in place of a
-verb and a sentence that gives software a will or a memory. Code blocks, tables, headings and quotes
-are not checked for the last two.
+verb and a sentence that gives software a will or a memory. Code blocks, tables, headings, block
+quotes, inline code and text in double quotes are not checked for the last two.
 
 negentropy is released under the MIT license.

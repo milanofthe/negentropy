@@ -15,7 +15,7 @@ def running_text(text: str) -> list[tuple[int, str]]:
         if line.lstrip().startswith(("```", "~~~")):
             fenced = not fenced
         elif not fenced and line.strip() and not line.startswith("    ") and not line.lstrip().startswith(("|", "#", ">")):
-            lines.append((number, re.sub(r"`[^`]*`", "`x`", line)))
+            lines.append((number, re.sub(r"`[^`]*`|\"[^\"]*\"", "`x`", line)))
     return lines
 
 
