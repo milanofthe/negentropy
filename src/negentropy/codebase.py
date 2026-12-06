@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import subprocess
 import tarfile
 from functools import cached_property
@@ -63,6 +64,7 @@ class Codebase:
         self.files = sorted(
             path for path in set(listed) if (root / path).is_file() and not matches(path, self.config.exempt)
         )
+        self.line_starts: dict[str, list[int]] = {}
 
     @cached_property
     def texts(self) -> dict[str, list[str]]:
@@ -76,3 +78,9 @@ class Codebase:
             except UnicodeDecodeError:
                 continue
         return texts
+
+    def starts(self, path: str) -> list[int]:
+        if path not in self.line_starts:
+            data = (self.root / path).read_bytes()
+            self.line_starts[path] = [0] + [found.end() for found in re.finditer(b"\n", data)]
+        return self.line_starts[path]

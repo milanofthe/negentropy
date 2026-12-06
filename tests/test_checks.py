@@ -747,3 +747,56 @@ def test_ast_grep_is_found_where_python_has_no_user_scripts_directory(monkeypatc
     monkeypatch.setattr(sysconfig, "get_path", without_user_scheme)
     assert syntax.ast_grep() == found
 
+
+
+
+SEPARATE_FACTOR = (
+    "pub fn factor(matrix: &Matrix, rows: &[usize], values: &[f64], rhs: &mut [f64]) -> Report {\n"
+    "    let started = Instant::now();\n"
+    "    let order = matrix.order();\n"
+    "    let mut report = Report::new(order, matrix.name());\n"
+    + ELIMINATION
+    + "    report.record(largest, started.elapsed());\n"
+    "    report.finish(order)\n"
+    "}\n"
+)
+SEPARATE_REFINE = (
+    "pub fn refine(system: &System, tolerance: f64) -> Vec<f64> {\n"
+    "    let (lines, entries, mut target) = system.parts();\n"
+    "    if system.residual(&target) < tolerance {\n"
+    "        return target;\n"
+    "    }\n"
+    + ELIMINATION.replace("largest", "peak").replace("scaled", "ratio").replace("rows", "lines")
+    .replace("values", "entries").replace("rhs", "target")
+    .replace(" {\n            peak = ratio.abs();\n        }", " { peak = ratio.abs(); }")
+    + "    system.log(peak);\n"
+    "    target.iter().map(|x| x * system.scale()).collect()\n"
+    "}\n"
+)
+
+
+def test_a_stretch_of_code_copied_into_another_function_is_a_duplicate(repo, monkeypatch, capsys):
+    write(repo, {"src/factor.rs": SEPARATE_FACTOR, "src/refine.rs": SEPARATE_REFINE})
+    findings = [f for f in engine.findings(Codebase(repo)) if f.check == "duplicate"]
+    assert [(f.path, f.line) for f in findings] == [("src/refine.rs", 6)]
+    assert re.fullmatch(r"1\d lines identical to src/factor\.rs:5-1\d", findings[0].detail)
+
+    short = "".join(ELIMINATION.splitlines(keepends=True)[8:11])
+    write(repo, {"src/factor.rs": SEPARATE_FACTOR.replace(ELIMINATION, short)})
+    assert found(repo) == set()
+    write(repo, {"negentropy.toml": "[duplicate]\nsimilar_tokens = 25\n"})
+    assert found(repo) == {("src/refine.rs", 12, "duplicate")}
+
+    write(repo, {
+        "src/factor.rs": SEPARATE_FACTOR,
+        "src/refine.rs": SEPARATE_REFINE,
+        "negentropy.toml": (
+            "[[reported]]\ncheck = \"duplicate\"\nmatch = '^src/refine\\.rs: \\s*let mut peak'\n"
+            "reason = \"The refinement is merged with the factorization in the next release.\"\n"
+        ),
+    })
+    monkeypatch.chdir(repo)
+    assert main([]) == 0
+    assert capsys.readouterr().out.endswith(
+        "\n- [ ] src/refine.rs:6  duplicate: The refinement is merged with the factorization in the next release.\n"
+    )

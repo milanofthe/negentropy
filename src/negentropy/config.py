@@ -10,6 +10,7 @@ from negentropy.finding import ToolError
 
 CONFIG_NAME = "negentropy.toml"
 REPORTED_KEYS = {"check", "match", "reason"}
+DUPLICATE_KEYS = {"tokens", "similar", "similar_tokens"}
 
 
 @lru_cache(maxsize=None)
@@ -33,6 +34,7 @@ class Config:
     rules: tuple[str, ...] = ()
     off: tuple[str, ...] = ()
     characters: str = ""
+    duplicate: dict[str, float] = field(default_factory=dict)
     allow: dict[str, list[str]] = field(default_factory=dict)
     reported: tuple[dict[str, str], ...] = ()
 
@@ -48,4 +50,7 @@ class Config:
         for entry in raw.get("reported", []):
             if set(entry) != REPORTED_KEYS or not all(isinstance(value, str) and value.strip() for value in entry.values()):
                 raise ToolError(f"{CONFIG_NAME}: an entry under `reported` needs the texts {sorted(REPORTED_KEYS)}")
+        if not set(raw.get("duplicate", {})) <= DUPLICATE_KEYS:
+            raise ToolError(f"{CONFIG_NAME}: `duplicate` can only set {sorted(DUPLICATE_KEYS)}")
         return cls(**{key: tuple(value) if isinstance(value, list) else value for key, value in raw.items()})
+

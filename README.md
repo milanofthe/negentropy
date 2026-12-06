@@ -35,6 +35,9 @@ rules = ["tools/checks"]
 off = ["attribution"]
 characters = "\u00e4\u00f6\u00fc\u00df"
 
+[duplicate]
+similar_tokens = 120
+
 [allow]
 environment = ["NO_COLOR"]
 
@@ -48,6 +51,12 @@ The files under `constants` are the constants modules of the codebase. Without t
 the files `constants.rs` and `constants.py` and the files in a directory `constants`. In a constants
 module a doc comment may stay on a constant, a static or a function, also outside the paths under
 `public`, so that the measurement or the derivation stands next to the value.
+
+The check `duplicate` reports a function that is identical to another one except for the names of
+its variables and has at least `tokens` tokens (25). It also reports a function or a stretch of code
+with at least `similar_tokens` tokens (80) of which the fraction `similar` (0.9) agrees with another
+place. Other names of variables and other line breaks do not hide a copy. The table `duplicate` sets
+other values for the three numbers.
 
 An entry under `allow` is a regular expression for one check. A finding of that check is not
 reported if the expression matches its path followed by its source line, for example
@@ -64,13 +73,13 @@ that matches no finding is itself a finding. Whoever works on the code may add a
 `negentropy changes REVISION` lists the changes since a revision that pass every check and can still
 hide a problem: tests that were removed, bounds and tolerances of tests that changed, new functions
 that resemble an existing one, new
-suppressions of lints and tests, more code inside macro definitions, more unsafe code and new
-exceptions in negentropy.toml. The command never fails. Its list is for the review of a pull request,
+suppressions of lints and tests, more code inside macro definitions, more unsafe code and new or
+wider exceptions in negentropy.toml. The command never fails. Its list is for the review of a pull request,
 where each of these changes needs a reason.
 
 negentropy runs in two places. It installs no hooks and never runs by itself.
 
-- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.15.0` after a checkout with
+- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.16.0` after a checkout with
   `fetch-depth: 0`. The step writes the report and the list of `negentropy changes` to the summary of
   the run.
 - By hand in a checkout, `negentropy check` reports the whole codebase. `negentropy check --against

@@ -150,6 +150,7 @@ class Rulebook:
             for entry in base["phases"]
             for name in entry["checks"]
         ]
+        rules = [replace(rule, **config.duplicate) if rule.name == "duplicate" else rule for rule in rules]
         for directory in config.rules:
             for path in sorted((root / directory).glob("*.yml")):
                 own = Rule.load(path)
