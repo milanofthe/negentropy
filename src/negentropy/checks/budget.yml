@@ -1,0 +1,15 @@
+name: budget
+kind: budget
+message: >-
+  The number of code lines of this group of paths differs from its budget under `budget` in
+  negentropy.toml. A code line is a line that is not blank, not a comment and not test code. The
+  budget only goes down. If the group has more lines than its budget, remove lines in the same
+  change, for example by merging the copies that the check `duplicate` lists, by calling the
+  implementation that exists instead of adding a second one, or by deleting the code that the change
+  replaces. Only the owner of the repository raises a budget, so report the finding if the lines are
+  needed. If the group has fewer lines than its budget, run `negentropy budget`, which lowers every
+  budget to the count of its group, and commit negentropy.toml with the change.
+select:
+  - line: '\S'
+    files: ["**/*.rs", "**/*.py", "**/*.js", "**/*.jsx", "**/*.ts", "**/*.tsx"]
+    not_in: [test, case, comment]

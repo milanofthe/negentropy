@@ -196,6 +196,11 @@ def config(change: Change, before: Side, now: Side) -> list[str]:
     ]
     listed += [f"- exempt: {glob}" for glob in new.exempt if glob not in old.exempt]
     listed += [f"- off: {check}" for check in new.off if check not in old.off]
+    listed += [
+        f"- budget {group}: {old.budget[group]} -> {count}"
+        for group, count in sorted(new.budget.items())
+        if group in old.budget and count > old.budget[group]
+    ]
     built_in = Rule.load(PACKAGE / "checks" / "duplicate.yml")
     settings = [
         (key, old.duplicate.get(key, getattr(built_in, key)), new.duplicate.get(key, getattr(built_in, key)))

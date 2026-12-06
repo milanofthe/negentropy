@@ -35,6 +35,10 @@ rules = ["tools/checks"]
 off = ["attribution"]
 characters = "\u00e4\u00f6\u00fc\u00df"
 
+[budget]
+"crates/solver/src/**" = 18250
+"python/src/**" = 4120
+
 [duplicate]
 similar_tokens = 120
 
@@ -51,6 +55,13 @@ The files under `constants` are the constants modules of the codebase. Without t
 the files `constants.rs` and `constants.py` and the files in a directory `constants`. In a constants
 module a doc comment may stay on a constant, a static or a function, also outside the paths under
 `public`, so that the measurement or the derivation stands next to the value.
+
+The table `budget` states how many code lines each group of paths may have, where a group is a
+glob. A code line is a line of Rust, Python, JavaScript or TypeScript that is not blank, not a comment
+and not test code. The check `budget` fails where a group has more code lines than its budget, and
+also where it has fewer, so that a change that removes lines lowers the budget in the same change.
+`negentropy budget` lowers every budget to the count of its group and never raises one. A higher
+budget is an edit of negentropy.toml by the owner.
 
 The check `duplicate` reports a function that is identical to another one except for the names of
 its variables and has at least `tokens` tokens (25). It also reports a function or a stretch of code
@@ -74,7 +85,7 @@ that matches no finding is itself a finding. Whoever works on the code may add a
 hide a problem: tests that were removed, bounds and tolerances of tests that changed, new functions
 that resemble an existing one, new
 suppressions of lints and tests, more code inside macro definitions, more unsafe code and new or
-wider exceptions in negentropy.toml. The command never fails. Its list is for the review of a pull request,
+wider exceptions in negentropy.toml, such as a higher budget. The command never fails. Its list is for the review of a pull request,
 where each of these changes needs a reason.
 
 negentropy runs in two places. It installs no hooks and never runs by itself.

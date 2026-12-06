@@ -749,6 +749,59 @@ def test_ast_grep_is_found_where_python_has_no_user_scripts_directory(monkeypatc
 
 
 
+BUDGETED = {
+    "src/lib.rs": (
+        "//! The solver.\n"
+        "/// Doubles the value.\n"
+        "pub fn solve(x: f64) -> f64 {\n"
+        "    // the factor of the method\n"
+        "    let y = x * 2.0; // exact\n"
+        "\n"
+        "    /* a block\n"
+        "       of comment */\n"
+        "    y\n"
+        "}\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    #[test]\n"
+        "    fn solves() { assert_eq!(super::solve(1.0), 2.0); }\n"
+        "}\n"
+    ),
+    "src/tests/solve.rs": "#[test]\nfn twice() {\n    assert_eq!(crate::solve(2.0), 4.0);\n}\n",
+    "tool/run.py": "\"\"\"Runs the solver.\"\"\"\nimport sys\n# the arguments\n\ndef main():\n    \"\"\"Runs.\"\"\"\n    return sys.argv\n",
+    "tool/data.json": "[1, 2, 3]\n",
+}
+
+
+def test_a_budget_of_code_lines_only_goes_down(repo, monkeypatch, capsys):
+    budgets = "off = [\"comment\", \"doc-comment\"]\n\n[budget]\n\"src/**\" = 4\n\"tool/**\" = 5  # the scripts\n"
+    write(repo, {**BUDGETED, "negentropy.toml": budgets})
+    findings = engine.findings(Codebase(repo))
+    assert [(f.path, f.line, f.check, f.detail) for f in findings] == [
+        ("negentropy.toml", 5, "budget", "tool/**: 3 code lines, 2 under the budget of 5"),
+    ]
+
+    write(repo, {"negentropy.toml": budgets.replace("\"src/**\" = 4", "\"src/**\" = 3")})
+    assert {f.detail for f in engine.findings(Codebase(repo))} == {
+        "src/**: 4 code lines, 1 over the budget of 3",
+        "tool/**: 3 code lines, 2 under the budget of 5",
+    }
+
+    monkeypatch.chdir(repo)
+    assert main(["budget"]) == 0
+    assert (repo / "negentropy.toml").read_text(encoding="utf-8") == budgets.replace("= 4", "= 3").replace("= 5", "= 3")
+    printed = capsys.readouterr().out
+    assert "- src/**  4 code lines, 1 over the budget of 3\n" in printed
+    assert "- tool/**  3 code lines, budget lowered from 5\n" in printed
+    assert [f.detail for f in engine.findings(Codebase(repo))] == ["src/**: 4 code lines, 1 over the budget of 3"]
+
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "Start")
+    write(repo, {"negentropy.toml": budgets.replace("= 5", "= 3") + "[duplicate]\nsimilar_tokens = 120\n"})
+    assert engine.findings(Codebase(repo)) == []
+    assert main(["changes", "HEAD"]) == 0
+    assert "\n- budget src/**: 3 -> 4\n- duplicate similar_tokens: 80 -> 120\n" in capsys.readouterr().out
+
 
 SEPARATE_FACTOR = (
     "pub fn factor(matrix: &Matrix, rows: &[usize], values: &[f64], rhs: &mut [f64]) -> Report {\n"

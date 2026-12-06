@@ -142,5 +142,5 @@ changes:
     compare: config
     message: >-
       These exceptions in negentropy.toml are new or wider than at the revision. Entries under `allow`,
-      `exempt` and `off` and the settings of the check `duplicate` are the decision of the owner of the
-      repository.
+      `exempt` and `off`, a higher budget and the settings of the check `duplicate` are the decision of
+      the owner of the repository.

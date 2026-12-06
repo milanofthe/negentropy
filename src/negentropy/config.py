@@ -11,6 +11,8 @@ from negentropy.finding import ToolError
 CONFIG_NAME = "negentropy.toml"
 REPORTED_KEYS = {"check", "match", "reason"}
 DUPLICATE_KEYS = {"tokens", "similar", "similar_tokens"}
+TABLE = re.compile(r"\s*\[\s*([^\]]*?)\s*\]\s*(#.*)?$")
+BUDGET_ENTRY = re.compile(r"(\s*(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[\w.-]+)\s*=\s*)(\d[\d_]*)(.*)$")
 
 
 @lru_cache(maxsize=None)
@@ -34,6 +36,7 @@ class Config:
     rules: tuple[str, ...] = ()
     off: tuple[str, ...] = ()
     characters: str = ""
+    budget: dict[str, int] = field(default_factory=dict)
     duplicate: dict[str, float] = field(default_factory=dict)
     allow: dict[str, list[str]] = field(default_factory=dict)
     reported: tuple[dict[str, str], ...] = ()
@@ -50,7 +53,30 @@ class Config:
         for entry in raw.get("reported", []):
             if set(entry) != REPORTED_KEYS or not all(isinstance(value, str) and value.strip() for value in entry.values()):
                 raise ToolError(f"{CONFIG_NAME}: an entry under `reported` needs the texts {sorted(REPORTED_KEYS)}")
+        if not all(isinstance(value, int) and value >= 0 for value in raw.get("budget", {}).values()):
+            raise ToolError(f"{CONFIG_NAME}: a budget under `budget` is a number of lines")
         if not set(raw.get("duplicate", {})) <= DUPLICATE_KEYS:
             raise ToolError(f"{CONFIG_NAME}: `duplicate` can only set {sorted(DUPLICATE_KEYS)}")
         return cls(**{key: tuple(value) if isinstance(value, list) else value for key, value in raw.items()})
 
+
+def budget_lines(text: str) -> dict[str, int]:
+    table, found = "", {}
+    for number, line in enumerate(text.splitlines(), start=1):
+        header = TABLE.match(line)
+        if header:
+            table = header.group(1)
+            continue
+        entry = BUDGET_ENTRY.match(line) if table == "budget" else None
+        if entry:
+            found[next(iter(tomllib.loads(f"{entry.group(2)} = 0")))] = number
+    return found
+
+
+def lowered_budgets(text: str, counts: dict[str, int]) -> str:
+    lines = text.splitlines(keepends=True)
+    for group, number in budget_lines(text).items():
+        entry = BUDGET_ENTRY.match(lines[number - 1])
+        if group in counts and counts[group] < int(entry.group(3).replace("_", "")):
+            lines[number - 1] = f"{entry.group(1)}{counts[group]}{entry.group(4)}" + "\n" * lines[number - 1].endswith("\n")
+    return "".join(lines)

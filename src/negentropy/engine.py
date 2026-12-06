@@ -3,12 +3,13 @@ from __future__ import annotations
 import re
 import unicodedata
 from bisect import bisect_right
+from collections import Counter
 from dataclasses import replace
 from functools import cached_property
 from typing import Iterator
 
 from negentropy.codebase import Codebase
-from negentropy.config import CONFIG_NAME, matches
+from negentropy.config import CONFIG_NAME, budget_lines, matches
 from negentropy.finding import Finding
 from negentropy.rules import Rule, Rulebook, Selector
 from negentropy.structure import code_tokens, repeats, resemblances, shape_of, significant_digits, with_renamed_variables
@@ -202,6 +203,27 @@ class Engine:
             detail = f"{last - first + 1} lines{percent} identical to {original}:{span}"
             yield Finding(rule.name, path, first, detail, self.reason(rule, match))
 
+    def code_lines(self, rule: Rule) -> dict[str, int]:
+        per_path = Counter(match.path for selector in rule.selectors for match in self.selected(selector))
+        return {
+            group: sum(count for path, count in per_path.items() if matches(path, (group,)))
+            for group in self.codebase.config.budget
+        }
+
+    def budget(self, rule: Rule) -> Iterator[Finding]:
+        budgets = self.codebase.config.budget
+        if not budgets:
+            return
+        lines = budget_lines("\n".join(self.codebase.texts.get(CONFIG_NAME, [])))
+        for group, count in self.code_lines(rule).items():
+            allowed = budgets[group]
+            if count == allowed:
+                continue
+            side = f"{count - allowed} over" if count > allowed else f"{allowed - count} under"
+            match = Match(CONFIG_NAME, (lines.get(group, 1),), "")
+            detail = f"{group}: {count} code lines, {side} the budget of {allowed}"
+            yield Finding(rule.name, CONFIG_NAME, match.lines[0], detail, self.reason(rule, match))
+
     def unmatched(self, rule: Rule) -> Iterator[Finding]:
         lines = self.codebase.texts.get(CONFIG_NAME, [])
         headers = [n for n, text in enumerate(lines, start=1) if re.match(r"\s*\[\[reported\]\]", text)]
@@ -212,7 +234,7 @@ class Engine:
 
     def findings(self) -> list[Finding]:
         rules = self.book.about("codebase")
-        kinds = {"each": self.each, "unique": self.unique}
+        kinds = {"each": self.each, "unique": self.unique, "budget": self.budget}
         found = [finding for rule in rules if rule.kind in kinds for finding in kinds[rule.kind](rule)]
         return found + [finding for rule in rules if rule.kind == "unmatched" for finding in self.unmatched(rule)]
 
