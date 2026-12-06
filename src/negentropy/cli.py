@@ -7,7 +7,7 @@ from pathlib import Path
 
 from negentropy import changes, messages
 from negentropy.codebase import Codebase, changed_since, export, has_revision, inside_repository, root_of
-from negentropy.config import Config
+from negentropy.config import CONFIG_NAME, Config, lowered_budgets
 from negentropy.engine import Engine
 from negentropy.finding import Finding, ToolError
 from negentropy.report import counts, render, unresolved, with_reported
@@ -22,6 +22,7 @@ def parser() -> argparse.ArgumentParser:
         "--against", metavar="REVISION", help="pass if no check has more findings than at this revision"
     )
     commands.add_parser("next", help="check the codebase and list only the phase to fix next")
+    commands.add_parser("budget", help="lower every budget in negentropy.toml to the code lines of its group")
     history = commands.add_parser("commits", help="check the commit messages of a revision range")
     history.add_argument("revisions")
     history.add_argument("--title", default="", help="the title of the pull request")
@@ -35,6 +36,25 @@ def parser() -> argparse.ArgumentParser:
 
 def read(path: str) -> str:
     return sys.stdin.read() if path == "-" else Path(path).read_text(encoding="utf-8")
+
+
+def lower_budgets(root: Path, book: Rulebook, config: Config) -> str:
+    rule = next((rule for rule in book.rules if rule.kind == "budget"), None)
+    if rule is None or not config.budget:
+        raise ToolError(f"{CONFIG_NAME} has no budgets, or the check budget is off")
+    counts = Engine(Codebase(root, config), book).code_lines(rule)
+    path = root / CONFIG_NAME
+    path.write_bytes(lowered_budgets(path.read_bytes().decode("utf-8"), counts).encode("utf-8"))
+    listed = []
+    for group, count in counts.items():
+        allowed = config.budget[group]
+        if count < allowed:
+            listed.append(f"- {group}  {count} code lines, budget lowered from {allowed}")
+        elif count > allowed:
+            listed.append(f"- {group}  {count} code lines, {count - allowed} over the budget of {allowed}")
+        else:
+            listed.append(f"- {group}  {count} code lines, as budgeted")
+    return "\n".join([f"negentropy: the budgets in {CONFIG_NAME} and the code lines of their groups", "", *listed])
 
 
 def run(args: argparse.Namespace, root: Path, book: Rulebook, config: Config) -> list[Finding]:
@@ -85,6 +105,9 @@ def main(argv: list[str] | None = None) -> int:
         book = Rulebook.load(root, config)
         if args.command == "changes":
             print(changes.report(root, args.revision), flush=True)
+            return 0
+        if args.command == "budget":
+            print(lower_budgets(root, book, config), flush=True)
             return 0
         found = run(args, root, book, config)
     except ToolError as error:

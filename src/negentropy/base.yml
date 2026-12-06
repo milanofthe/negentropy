@@ -17,7 +17,7 @@ phases:
     checks: [markdown, snapshot, dead-code, reported]
   - name: merge
     reason: Merge copies next, because each merged copy takes its comments, numbers and test bounds with it.
-    checks: [duplicate]
+    checks: [duplicate, budget]
   - name: restructure
     reason: These findings change signatures and error paths, which should be settled before the detailed work.
     checks: [environment, unwrap, print]
@@ -68,6 +68,15 @@ scopes:
                 kind: attribute_item
             kind: attribute_item
             regex: '^#\[cfg\((all\(\s*)?test\b'
+      - language: rust
+        rule:
+          kind: attribute_item
+          regex: '^#\[cfg\((all\(\s*)?test\b'
+          precedes:
+            stopBy:
+              not:
+                kind: attribute_item
+            kind: mod_item
   case:
     select:
       - language: rust
@@ -79,6 +88,15 @@ scopes:
                 kind: attribute_item
             kind: attribute_item
             regex: '^#\[(\w+::)*(test|rstest|test_case|bench)\b'
+      - language: rust
+        rule:
+          kind: attribute_item
+          regex: '^#\[(\w+::)*(test|rstest|test_case|bench)\b'
+          precedes:
+            stopBy:
+              not:
+                kind: attribute_item
+            kind: function_item
       - language: python
         rule:
           kind: function_definition
@@ -101,6 +119,21 @@ scopes:
               has:
                 field: function
                 regex: '(^|\.)(approx|isclose|allclose|assert_allclose|assert_almost_equal|assert_array_almost_equal)$'
+  comment:
+    select:
+      - language: rust
+        rule:
+          any:
+            - kind: line_comment
+            - kind: block_comment
+      - language: [python, javascript, typescript, tsx]
+        rule:
+          kind: comment
+      - language: python
+        rule:
+          kind: string
+          inside:
+            kind: expression_statement
   binary:
     paths: ["**/main.rs", "**/bin/**", "**/build.rs", "**/cli.rs", "**/cli/**"]
   manifest:

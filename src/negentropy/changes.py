@@ -10,7 +10,7 @@ from pathlib import Path
 import yaml
 
 from negentropy.codebase import Codebase, export, git, has_revision
-from negentropy.config import Config
+from negentropy.config import DUPLICATE_KEYS, Config
 from negentropy.engine import Engine
 from negentropy.finding import ToolError
 from negentropy.rules import PACKAGE, Rule, Rulebook, Selector, selectors
@@ -196,6 +196,17 @@ def config(change: Change, before: Side, now: Side) -> list[str]:
     ]
     listed += [f"- exempt: {glob}" for glob in new.exempt if glob not in old.exempt]
     listed += [f"- off: {check}" for check in new.off if check not in old.off]
+    listed += [
+        f"- budget {group}: {old.budget[group]} -> {count}"
+        for group, count in sorted(new.budget.items())
+        if group in old.budget and count > old.budget[group]
+    ]
+    built_in = Rule.load(PACKAGE / "checks" / "duplicate.yml")
+    settings = [
+        (key, old.duplicate.get(key, getattr(built_in, key)), new.duplicate.get(key, getattr(built_in, key)))
+        for key in sorted(DUPLICATE_KEYS)
+    ]
+    listed += [f"- duplicate {key}: {was} -> {value}" for key, was, value in settings if value > was]
     return listed
 
 

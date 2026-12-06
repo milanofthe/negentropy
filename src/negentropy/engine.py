@@ -2,14 +2,17 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_right
+from collections import Counter
+from dataclasses import replace
 from functools import cached_property
 from typing import Iterator
 
 from negentropy.codebase import Codebase
-from negentropy.config import CONFIG_NAME, matches
+from negentropy.config import CONFIG_NAME, budget_lines, matches
 from negentropy.finding import Finding
 from negentropy.rules import Rule, Rulebook, Selector
-from negentropy.structure import resemblances, significant_digits, with_renamed_variables
+from negentropy.structure import code_tokens, repeats, resemblances, shape_of, significant_digits, with_renamed_variables
 from negentropy.syntax import Match, parse
 
 
@@ -27,7 +30,8 @@ class Engine:
         self.codebase = codebase
         self.book = book or Rulebook.load(codebase.root, codebase.config)
         self.matched: set[int] = set()
-        self.spans: dict[str, dict[str, list[tuple[int, int]]]] = {}
+        self.spans: dict[str, dict[str, tuple[list[int], list[int]]]] = {}
+        self.whole: dict[tuple[str, str], bool] = {}
 
     @cached_property
     def parsed(self) -> dict[Selector, list[Match]]:
@@ -36,20 +40,41 @@ class Engine:
         syntactic = [selector for selector in of_rules + of_scopes if selector.rule is not None]
         return parse(self.codebase.root, self.codebase.files, syntactic, self.book.languages)
 
-    def ranges(self, name: str) -> dict[str, list[tuple[int, int]]]:
+    def ranges(self, name: str) -> dict[str, tuple[list[int], list[int]]]:
         if name not in self.spans:
-            self.spans[name] = {}
+            spans: dict[str, list[tuple[int, int]]] = {}
             for selector in self.book.scopes[name].selectors:
                 for match in self.selected(selector):
-                    self.spans[name].setdefault(match.path, []).append((match.start, match.end))
+                    spans.setdefault(match.path, []).append((match.start, match.end))
+            self.spans[name] = {}
+            for path, listed in spans.items():
+                starts, ends = [], []
+                for start, end in sorted(listed):
+                    if ends and start <= ends[-1]:
+                        ends[-1] = max(ends[-1], end)
+                    else:
+                        starts.append(start)
+                        ends.append(end)
+                self.spans[name][path] = (starts, ends)
         return self.spans[name]
 
     def inside(self, name: str, match: Match) -> bool:
-        scope = self.book.scopes[name]
-        if scope.everywhere or matches(match.path, scope.paths):
+        if (name, match.path) not in self.whole:
+            scope = self.book.scopes[name]
+            self.whole[(name, match.path)] = scope.everywhere or matches(match.path, scope.paths)
+        if self.whole[(name, match.path)]:
             return True
-        spans = self.ranges(name).get(match.path, ())
-        return match.start is not None and any(start <= match.start < end for start, end in spans)
+        if match.start is None or match.path not in self.ranges(name):
+            return False
+        starts, ends = self.ranges(name)[match.path]
+        index = bisect_right(starts, match.start) - 1
+        return index >= 0 and match.start < ends[index]
+
+    def line(self, path: str, number: int, text: str) -> Match:
+        indent = len(text) - len(text.lstrip())
+        starts = self.codebase.starts(path)
+        start = starts[min(number, len(starts)) - 1] + len(text[:indent].encode("utf-8"))
+        return Match(path, (number,), text, start, start + len(text[indent:].encode("utf-8")))
 
     def raw(self, selector: Selector) -> Iterator[Match]:
         files = self.codebase.files
@@ -65,7 +90,7 @@ class Engine:
                 for number, text in enumerate(lines, start=1):
                     shown = without(text, allowed)
                     if selector.line.search(shown):
-                        yield Match(path, (number,), shown)
+                        yield replace(self.line(path, number, text), text=shown)
 
     def selected(self, selector: Selector) -> Iterator[Match]:
         for match in self.raw(selector):
@@ -115,31 +140,89 @@ class Engine:
 
     def unique(self, rule: Rule) -> Iterator[Finding]:
         found = [match for selector in rule.selectors for match in self.found(rule, selector)]
+        reported: list[tuple[Match, Match, str]] = []
         first: dict[tuple[str, ...], Match] = {}
         for match in sorted(found, key=lambda match: (match.path, match.lines[0])):
             shape = with_renamed_variables(match.text)
             if len(shape) < rule.tokens:
                 continue
             if shape in first:
-                original = first[shape]
-                detail = f"identical to {original.path}:{original.lines[0]}"
-                yield Finding(rule.name, match.path, match.lines[0], detail, self.reason(rule, match))
+                reported.append((match, first[shape], "identical to"))
             else:
                 first[shape] = match
-        if not rule.similar:
-            return
-        long = [
-            (match, shape)
-            for shape, match in first.items()
-            if len(shape) >= rule.similar_tokens and not any(self.inside(name, match) for name in rule.similar_outside)
-        ]
-        nearest: dict[int, tuple[float, int]] = {}
-        for (one, other), ratio in resemblances([shape for _, shape in long], rule.similar).items():
-            nearest[other] = max(nearest.get(other, (0.0, one)), (ratio, one))
-        for other, (ratio, one) in sorted(nearest.items()):
-            match, original = long[other][0], long[one][0]
-            detail = f"{int(100 * ratio)} percent identical to {original.path}:{original.lines[0]}"
+        if rule.similar:
+            long = [
+                (match, shape)
+                for shape, match in first.items()
+                if len(shape) >= rule.similar_tokens and not any(self.inside(name, match) for name in rule.similar_outside)
+            ]
+            nearest: dict[int, tuple[float, int]] = {}
+            for (one, other), ratio in resemblances([shape for _, shape in long], rule.similar).items():
+                nearest[other] = max(nearest.get(other, (0.0, one)), (ratio, one))
+            for other, (ratio, one) in sorted(nearest.items()):
+                reported.append((long[other][0], long[one][0], f"{int(100 * ratio)} percent identical to"))
+        for match, original, relation in reported:
+            detail = f"{relation} {original.path}:{original.lines[0]}"
             yield Finding(rule.name, match.path, match.lines[0], detail, self.reason(rule, match))
+        if rule.similar:
+            yield from self.fragments(rule, sorted({match.path for match in found}), [match for match, _, _ in reported])
+
+    def fragments(self, rule: Rule, paths: list[str], reported: list[Match]) -> Iterator[Finding]:
+        places: list[tuple[str, list[int]]] = []
+        shapes: list[tuple[str, ...]] = []
+        for path in paths:
+            lines = self.codebase.texts.get(path, [])
+            excluded = [
+                number
+                for number, text in enumerate(lines, start=1)
+                if text.strip() and any(self.inside(name, self.line(path, number, text)) for name in rule.similar_outside)
+            ]
+            for begin, end in zip([0] + excluded, excluded + [len(lines) + 1]):
+                stretch = "\n".join(lines[begin : end - 1])
+                tokens, numbers, line, counted = [], [], begin + 1, 0
+                for token in code_tokens(stretch):
+                    line += stretch.count("\n", counted, token.start())
+                    counted = token.start()
+                    tokens.append(token.group())
+                    numbers.append(line)
+                if len(tokens) >= rule.similar_tokens:
+                    places.append((path, numbers))
+                    shapes.append(shape_of(tokens, numbered=False))
+        claimed = {(match.path, match.lines[0], match.lines[-1]) for match in reported}
+        for repeat in sorted(repeats(shapes, rule.tokens, rule.similar, rule.similar_tokens), key=lambda repeat: -repeat.size):
+            (path, numbers), (original, before) = places[repeat.copy], places[repeat.original]
+            first, last = numbers[repeat.copy_start], numbers[repeat.copy_end - 1]
+            if any(path == other and first <= end and start <= last for other, start, end in claimed):
+                continue
+            claimed.add((path, first, last))
+            match = Match(path, (first,), "")
+            if self.allowed(rule, match):
+                continue
+            percent = "" if repeat.ratio == 1 else f" {int(100 * repeat.ratio)} percent"
+            span = f"{before[repeat.start]}-{before[repeat.end - 1]}"
+            detail = f"{last - first + 1} lines{percent} identical to {original}:{span}"
+            yield Finding(rule.name, path, first, detail, self.reason(rule, match))
+
+    def code_lines(self, rule: Rule) -> dict[str, int]:
+        per_path = Counter(match.path for selector in rule.selectors for match in self.selected(selector))
+        return {
+            group: sum(count for path, count in per_path.items() if matches(path, (group,)))
+            for group in self.codebase.config.budget
+        }
+
+    def budget(self, rule: Rule) -> Iterator[Finding]:
+        budgets = self.codebase.config.budget
+        if not budgets:
+            return
+        lines = budget_lines("\n".join(self.codebase.texts.get(CONFIG_NAME, [])))
+        for group, count in self.code_lines(rule).items():
+            allowed = budgets[group]
+            if count == allowed:
+                continue
+            side = f"{count - allowed} over" if count > allowed else f"{allowed - count} under"
+            match = Match(CONFIG_NAME, (lines.get(group, 1),), "")
+            detail = f"{group}: {count} code lines, {side} the budget of {allowed}"
+            yield Finding(rule.name, CONFIG_NAME, match.lines[0], detail, self.reason(rule, match))
 
     def unmatched(self, rule: Rule) -> Iterator[Finding]:
         lines = self.codebase.texts.get(CONFIG_NAME, [])
@@ -151,7 +234,7 @@ class Engine:
 
     def findings(self) -> list[Finding]:
         rules = self.book.about("codebase")
-        kinds = {"each": self.each, "unique": self.unique}
+        kinds = {"each": self.each, "unique": self.unique, "budget": self.budget}
         found = [finding for rule in rules if rule.kind in kinds for finding in kinds[rule.kind](rule)]
         return found + [finding for rule in rules if rule.kind == "unmatched" for finding in self.unmatched(rule)]
 

@@ -747,3 +747,109 @@ def test_ast_grep_is_found_where_python_has_no_user_scripts_directory(monkeypatc
     monkeypatch.setattr(sysconfig, "get_path", without_user_scheme)
     assert syntax.ast_grep() == found
 
+
+
+BUDGETED = {
+    "src/lib.rs": (
+        "//! The solver.\n"
+        "/// Doubles the value.\n"
+        "pub fn solve(x: f64) -> f64 {\n"
+        "    // the factor of the method\n"
+        "    let y = x * 2.0; // exact\n"
+        "\n"
+        "    /* a block\n"
+        "       of comment */\n"
+        "    y\n"
+        "}\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    #[test]\n"
+        "    fn solves() { assert_eq!(super::solve(1.0), 2.0); }\n"
+        "}\n"
+    ),
+    "src/tests/solve.rs": "#[test]\nfn twice() {\n    assert_eq!(crate::solve(2.0), 4.0);\n}\n",
+    "tool/run.py": "\"\"\"Runs the solver.\"\"\"\nimport sys\n# the arguments\n\ndef main():\n    \"\"\"Runs.\"\"\"\n    return sys.argv\n",
+    "tool/data.json": "[1, 2, 3]\n",
+}
+
+
+def test_a_budget_of_code_lines_only_goes_down(repo, monkeypatch, capsys):
+    budgets = "off = [\"comment\", \"doc-comment\"]\n\n[budget]\n\"src/**\" = 4\n\"tool/**\" = 5  # the scripts\n"
+    write(repo, {**BUDGETED, "negentropy.toml": budgets})
+    findings = engine.findings(Codebase(repo))
+    assert [(f.path, f.line, f.check, f.detail) for f in findings] == [
+        ("negentropy.toml", 5, "budget", "tool/**: 3 code lines, 2 under the budget of 5"),
+    ]
+
+    write(repo, {"negentropy.toml": budgets.replace("\"src/**\" = 4", "\"src/**\" = 3")})
+    assert {f.detail for f in engine.findings(Codebase(repo))} == {
+        "src/**: 4 code lines, 1 over the budget of 3",
+        "tool/**: 3 code lines, 2 under the budget of 5",
+    }
+
+    monkeypatch.chdir(repo)
+    assert main(["budget"]) == 0
+    assert (repo / "negentropy.toml").read_text(encoding="utf-8") == budgets.replace("= 4", "= 3").replace("= 5", "= 3")
+    printed = capsys.readouterr().out
+    assert "- src/**  4 code lines, 1 over the budget of 3\n" in printed
+    assert "- tool/**  3 code lines, budget lowered from 5\n" in printed
+    assert [f.detail for f in engine.findings(Codebase(repo))] == ["src/**: 4 code lines, 1 over the budget of 3"]
+
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "Start")
+    write(repo, {"negentropy.toml": budgets.replace("= 5", "= 3") + "[duplicate]\nsimilar_tokens = 120\n"})
+    assert engine.findings(Codebase(repo)) == []
+    assert main(["changes", "HEAD"]) == 0
+    assert "\n- budget src/**: 3 -> 4\n- duplicate similar_tokens: 80 -> 120\n" in capsys.readouterr().out
+
+
+SEPARATE_FACTOR = (
+    "pub fn factor(matrix: &Matrix, rows: &[usize], values: &[f64], rhs: &mut [f64]) -> Report {\n"
+    "    let started = Instant::now();\n"
+    "    let order = matrix.order();\n"
+    "    let mut report = Report::new(order, matrix.name());\n"
+    + ELIMINATION
+    + "    report.record(largest, started.elapsed());\n"
+    "    report.finish(order)\n"
+    "}\n"
+)
+SEPARATE_REFINE = (
+    "pub fn refine(system: &System, tolerance: f64) -> Vec<f64> {\n"
+    "    let (lines, entries, mut target) = system.parts();\n"
+    "    if system.residual(&target) < tolerance {\n"
+    "        return target;\n"
+    "    }\n"
+    + ELIMINATION.replace("largest", "peak").replace("scaled", "ratio").replace("rows", "lines")
+    .replace("values", "entries").replace("rhs", "target")
+    .replace(" {\n            peak = ratio.abs();\n        }", " { peak = ratio.abs(); }")
+    + "    system.log(peak);\n"
+    "    target.iter().map(|x| x * system.scale()).collect()\n"
+    "}\n"
+)
+
+
+def test_a_stretch_of_code_copied_into_another_function_is_a_duplicate(repo, monkeypatch, capsys):
+    write(repo, {"src/factor.rs": SEPARATE_FACTOR, "src/refine.rs": SEPARATE_REFINE})
+    findings = [f for f in engine.findings(Codebase(repo)) if f.check == "duplicate"]
+    assert [(f.path, f.line) for f in findings] == [("src/refine.rs", 6)]
+    assert re.fullmatch(r"1\d lines identical to src/factor\.rs:5-1\d", findings[0].detail)
+
+    short = "".join(ELIMINATION.splitlines(keepends=True)[8:11])
+    write(repo, {"src/factor.rs": SEPARATE_FACTOR.replace(ELIMINATION, short)})
+    assert found(repo) == set()
+    write(repo, {"negentropy.toml": "[duplicate]\nsimilar_tokens = 25\n"})
+    assert found(repo) == {("src/refine.rs", 12, "duplicate")}
+
+    write(repo, {
+        "src/factor.rs": SEPARATE_FACTOR,
+        "src/refine.rs": SEPARATE_REFINE,
+        "negentropy.toml": (
+            "[[reported]]\ncheck = \"duplicate\"\nmatch = '^src/refine\\.rs: \\s*let mut peak'\n"
+            "reason = \"The refinement is merged with the factorization in the next release.\"\n"
+        ),
+    })
+    monkeypatch.chdir(repo)
+    assert main([]) == 0
+    assert capsys.readouterr().out.endswith(
+        "\n- [ ] src/refine.rs:6  duplicate: The refinement is merged with the factorization in the next release.\n"
+    )
