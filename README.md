@@ -39,6 +39,11 @@ characters = "\u00e4\u00f6\u00fc\u00df"
 "crates/solver/src/**" = 18250
 "python/src/**" = 4120
 
+[imports]
+rayon = ["crates/runtime/src/par.rs"]
+"std::thread" = ["crates/runtime/src/**"]
+numpy = ["**"]
+
 [duplicate]
 similar_tokens = 120
 
@@ -63,11 +68,24 @@ also where it has fewer, so that a change that removes lines lowers the budget i
 `negentropy budget` lowers every budget to the count of its group and never raises one. A higher
 budget is an edit of negentropy.toml by the owner.
 
+The table `imports` lists the dependencies of the codebase. Each key is the prefix of an import path,
+and its value lists the globs of the paths whose code may import it, which is where the module lives
+that wraps the dependency. The check `imports` reports a Rust or Python import or a qualified path in
+Rust code outside the paths of its entry. The longest key that matches applies, and a key matches
+whole segments, so that `std::thread` covers `std::thread::spawn` but not `std::threads`. The check
+also reports a dependency in `Cargo.toml` or `pyproject.toml` without a key, unless it is a crate or
+package of the codebase itself. Names compare with hyphens read as underscores, and a renamed crate
+needs a key under the name that the code imports. A Python dependency compares by its distribution
+name, so a distribution with another import name, such as pyyaml with the module yaml, needs a key
+for each of the two names. Test code is not checked, and without the table the check reports nothing.
+
 The check `duplicate` reports a function that is identical to another one except for the names of
 its variables and has at least `tokens` tokens (25). It also reports a function or a stretch of code
 with at least `similar_tokens` tokens (80) of which the fraction `similar` (0.9) agrees with another
-place. Other names of variables and other line breaks do not hide a copy. The table `duplicate` sets
-other values for the three numbers.
+place. Other names of variables and other line breaks do not hide a copy. It also reports a struct
+with named fields or a class with annotated fields that has at least `fields` fields (3) of which the
+fraction `similar` agrees in name and type with the fields of another one. The table `duplicate` sets
+other values for the four numbers.
 
 An entry under `allow` is a regular expression for one check. A finding of that check is not
 reported if the expression matches its path followed by its source line, for example
@@ -84,13 +102,14 @@ that matches no finding is itself a finding. Whoever works on the code may add a
 `negentropy changes REVISION` lists the changes since a revision that pass every check and can still
 hide a problem: tests that were removed, bounds and tolerances of tests that changed, new functions
 that resemble an existing one, new
-suppressions of lints and tests, more code inside macro definitions, more unsafe code and new or
-wider exceptions in negentropy.toml, such as a higher budget. The command never fails. Its list is for the review of a pull request,
+suppressions of lints and tests, more code inside macro definitions, more unsafe code, new dependencies and
+the first import of a dependency in a crate or package, and new or wider exceptions in
+negentropy.toml, such as a higher budget. The command never fails. Its list is for the review of a pull request,
 where each of these changes needs a reason.
 
 negentropy runs in two places. It installs no hooks and never runs by itself.
 
-- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.16.0` after a checkout with
+- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.17.0` after a checkout with
   `fetch-depth: 0`. The step writes the report and the list of `negentropy changes` to the summary of
   the run.
 - By hand in a checkout, `negentropy check` reports the whole codebase. `negentropy check --against

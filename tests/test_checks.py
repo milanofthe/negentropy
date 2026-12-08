@@ -853,3 +853,117 @@ def test_a_stretch_of_code_copied_into_another_function_is_a_duplicate(repo, mon
     assert capsys.readouterr().out.endswith(
         "\n- [ ] src/refine.rs:6  duplicate: The refinement is merged with the factorization in the next release.\n"
     )
+
+
+FACTORS = "/// The factors.\nstruct Factors {\n    m: usize,\n    n: usize,\n    k: usize,\n    u: Vec<C>,\n    v: Vec<C>,\n}\n"
+
+
+def test_a_data_type_with_the_fields_of_another_one_is_a_duplicate(repo):
+    write(repo, {
+        "src/aca.rs": FACTORS,
+        "src/hlu.rs": (
+            "pub(crate) struct Rk {\n    m: usize,\n    n: usize,\n    k: usize,\n    pub u: Vec<C>,\n    pub v: Vec < C >,\n}\n"
+            "pub struct Coarse {\n    m: usize,\n    n: usize,\n    k: usize,\n    u: Vec<f32>,\n    v: Vec<f32>,\n}\n"
+            "pub struct Range {\n    start: usize,\n    end: usize,\n}\n"
+            "pub struct Span {\n    start: usize,\n    end: usize,\n}\n"
+            "pub enum Shape {\n    Low { m: usize, n: usize, k: usize, u: Vec<C>, v: Vec<C> },\n}\n"
+        ),
+        "tool/ports.py": (
+            "@dataclass\nclass Probe:\n    \"\"\"A probe.\n\n    Note: on a layer\n    \"\"\"\n    layer: int\n    a: tuple[float, float]\n    b: tuple[float, float]\n"
+            "    def length(self) -> float:\n        width: float = 0.0\n        return width\n"
+            "@dataclass\nclass PortSegment:\n    layer: int\n    a: tuple[float, float]\n    b: tuple[float, float] = (0.0, 0.0)\n"
+        ),
+    })
+    findings = [(f.path, f.line, f.detail) for f in engine.findings(Codebase(repo)) if f.check == "duplicate"]
+    assert findings == [("src/hlu.rs", 1, "identical to src/aca.rs:2"), ("tool/ports.py", 14, "identical to tool/ports.py:2")]
+
+    write(repo, {"negentropy.toml": "[duplicate]\nfields = 2\n"})
+    assert ("src/hlu.rs", 19) in {(f.path, f.line) for f in engine.findings(Codebase(repo)) if f.check == "duplicate"}
+
+
+IMPORTING = {
+    "Cargo.toml": (
+        "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.dependencies]\n"
+        "rayon = \"1\"\nfaer = \"0.20\"\nrslab = { path = \"vendor/rslab\" }\n"
+    ),
+    "crates/runtime/Cargo.toml": (
+        "[package]\nname = \"mom-rt\"\n\n[dependencies]\nrayon.workspace = true\nfaer = { workspace = true }\n"
+        "num-complex = \"0.4\"\n\n[target.'cfg(windows)'.dependencies]\nwinapi = \"0.3\"\n\n"
+        "[dev-dependencies]\nlinear = { package = \"faer\", version = \"0.20\" }\n"
+    ),
+    "crates/runtime/src/par.rs": "pub use rayon::join;\nuse std::thread;\n",
+    "crates/solver/Cargo.toml": (
+        "[package]\nname = \"solver\"\n\n[dependencies]\nmom-rt = { path = \"../runtime\" }\nrayon = { workspace = true }\n"
+    ),
+    "crates/solver/src/lib.rs": (
+        "use std::{thread, sync::Mutex};\n"
+        "use mom_rt::par;\n"
+        "use std::threads::Pool;\n"
+        "pub fn solve() -> f64 {\n"
+        "    let (a, b) = rayon::join(|| 1.0, || 2.0);\n"
+        "    let m: faer::MatRef<'_, f64> = par::view();\n"
+        "    assert!(a < b, \"{} threads in rayon::join\", rayon::current_num_threads());\n"
+        "    a + b\n"
+        "}\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    use rayon::prelude::*;\n"
+        "}\n"
+    ),
+    "vendor/rslab/Cargo.toml": "[package]\nname = \"rslab\"\n",
+    "tool/pyproject.toml": (
+        "[project]\nname = \"tool\"\ndependencies = [\n  \"numpy>=1.20\",\n  \"PyYAML>=6\",\n]\n\n"
+        "[project.optional-dependencies]\ntest = [\"tool[extra]\", \"pytest\"]\n\n"
+        "[tool.grid]\nsizes = [\n  [1, 2],\n  [3, 4]\n]\n"
+    ),
+    "tool/run.py": "import numpy.linalg as la\nfrom yaml import safe_load\nfrom . import local\nimport os.path\n",
+}
+ALLOWED_IMPORTS = (
+    "exempt = [\"vendor/**\"]\n\n[imports]\n"
+    "rayon = [\"crates/runtime/src/par.rs\"]\n"
+    "\"std::thread\" = [\"crates/runtime/src/**\"]\n"
+    "num-complex = [\"**\"]\n"
+    "faer = [\"crates/runtime/src/linalg.rs\"]\n"
+    "numpy = [\"tool/linalg.py\"]\n"
+    "yaml = [\"**\"]\n"
+    "pytest = [\"**\"]\n"
+)
+
+
+def test_a_dependency_is_imported_only_where_its_entry_allows_and_needs_an_entry(repo):
+    write(repo, {**IMPORTING, "negentropy.toml": "exempt = [\"vendor/**\"]\n"})
+    assert [f for f in engine.findings(Codebase(repo)) if f.check == "imports"] == []
+
+    write(repo, {"negentropy.toml": ALLOWED_IMPORTS})
+    findings = {(f.path, f.line, f.detail) for f in engine.findings(Codebase(repo)) if f.check == "imports"}
+    assert findings == {
+        ("crates/solver/src/lib.rs", 1, "std::thread may only be used in crates/runtime/src/**"),
+        ("crates/solver/src/lib.rs", 5, "rayon may only be used in crates/runtime/src/par.rs"),
+        ("crates/solver/src/lib.rs", 6, "faer may only be used in crates/runtime/src/linalg.rs"),
+        ("crates/solver/src/lib.rs", 7, "rayon may only be used in crates/runtime/src/par.rs"),
+        ("tool/run.py", 1, "numpy may only be used in tool/linalg.py"),
+        ("Cargo.toml", 7, "rslab has no entry under `imports`"),
+        ("crates/runtime/Cargo.toml", 10, "winapi has no entry under `imports`"),
+        ("crates/runtime/Cargo.toml", 13, "linear has no entry under `imports`"),
+        ("tool/pyproject.toml", 5, "PyYAML has no entry under `imports`"),
+    }
+
+
+def test_a_new_dependency_and_its_first_import_in_a_crate_are_listed(repo, monkeypatch, capsys):
+    write(repo, {**IMPORTING, "negentropy.toml": "exempt = [\"vendor/**\"]\n"})
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "Start")
+    monkeypatch.chdir(repo)
+    write(repo, {
+        "crates/solver/Cargo.toml": IMPORTING["crates/solver/Cargo.toml"] + "faer = { workspace = true }\n",
+        "crates/runtime/src/pool.rs": "use rayon::ThreadPool;\n",
+        "negentropy.toml": ALLOWED_IMPORTS,
+    })
+    assert main(["changes", "HEAD"]) == 0
+    printed = capsys.readouterr().out
+    section = printed.split("## dependency (2)\n")[1].split("\n\n## ")[0]
+    assert section.splitlines()[-2:] == [
+        "- crates/solver/Cargo.toml:7  faer",
+        "- crates/solver/src/lib.rs:6  faer, first import for crates/solver/Cargo.toml",
+    ]
+    assert "\n- imports faer: crates/runtime/src/linalg.rs\n" in printed
