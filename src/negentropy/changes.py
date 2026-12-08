@@ -7,14 +7,12 @@ from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from pathlib import Path, PurePosixPath
 
-import yaml
-
 from negentropy.codebase import Codebase, export, git, has_revision
 from negentropy.config import DUPLICATE_KEYS, Config
 from negentropy.dependencies import named, segments
 from negentropy.engine import Engine
 from negentropy.finding import ToolError
-from negentropy.rules import PACKAGE, Rule, Rulebook, Selector, selectors
+from negentropy.rules import PACKAGE, Rule, Rulebook, Selector, read_yaml, selectors
 from negentropy.structure import resemblances, with_renamed_variables
 from negentropy.syntax import Match
 
@@ -241,7 +239,7 @@ COMPARISONS = {"gone": gone, "changed": changed, "more": more, "resembles": rese
 
 
 def report(root: Path, revision: str) -> str:
-    raw = yaml.safe_load((PACKAGE / "changes.yml").read_text(encoding="utf-8"))
+    raw = read_yaml(PACKAGE / "changes.yml")
     changes = tuple(Change.of(entry) for entry in raw["changes"])
     if not has_revision(root, revision):
         return f"negentropy: {revision} is not a revision, so there is nothing to compare with"

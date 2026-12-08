@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import re
-import tomllib
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-from negentropy.config import key_lines
+from negentropy.config import key_lines, toml
 
 SEGMENT = re.compile(r"::|\.")
 PYTHON_IMPORT = re.compile(r"\s*(?:from\s+(\S+)\s+)?import\s+(.*)", re.S)
@@ -106,9 +105,8 @@ def manifest(path: str, lines: list[str]) -> Manifest | None:
         return None
     entries, (outer, inner) = kind
     text = "\n".join(lines)
-    try:
-        raw = tomllib.loads(text)
-    except tomllib.TOMLDecodeError:
+    raw = toml(text)
+    if raw is None:
         return None
     keys = key_lines(text)
     dependencies = []

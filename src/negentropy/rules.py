@@ -22,6 +22,10 @@ RULE_KEYS = SHARED_KEYS | {
 KINDS = {"each", "unique", "budget", "imports", "unmatched"}
 
 
+def read_yaml(path: Path) -> dict:
+    return yaml.safe_load(path.read_text(encoding="utf-8"))
+
+
 def listed(value) -> tuple:
     if value is None:
         return ()
@@ -100,7 +104,7 @@ class Rule:
 
     @classmethod
     def load(cls, path: Path) -> Rule:
-        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+        raw = read_yaml(path)
         source = path.name
         unknown = set(raw) - RULE_KEYS
         if unknown or "name" not in raw or "message" not in raw:
@@ -155,7 +159,7 @@ class Rulebook:
 
     @classmethod
     def load(cls, root: Path, config: Config) -> Rulebook:
-        base = yaml.safe_load((PACKAGE / "base.yml").read_text(encoding="utf-8"))
+        base = read_yaml(PACKAGE / "base.yml")
         phases = tuple(Phase(entry["name"], entry["reason"]) for entry in base["phases"])
         rules = [
             replace(Rule.load(PACKAGE / "checks" / f"{name}.yml"), phase=entry["name"])

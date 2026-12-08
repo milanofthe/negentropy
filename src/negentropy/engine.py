@@ -6,7 +6,7 @@ from bisect import bisect_right
 from collections import Counter, defaultdict
 from dataclasses import replace
 from functools import cached_property
-from typing import Iterator
+from collections.abc import Callable, Hashable, Iterator
 
 from negentropy.codebase import Codebase
 from negentropy.config import CONFIG_NAME, budget_lines, matches
@@ -21,6 +21,25 @@ from negentropy.syntax import Match, parse
 
 def without(text: str, allowed: str) -> str:
     return text.translate({ord(char): None for char in allowed}) if allowed else text
+
+
+Pair = tuple[Match, Match, str]
+
+
+def identical(shaped: list[tuple[Match, Hashable]]) -> tuple[list[Pair], list[tuple[Match, Hashable]]]:
+    first: dict[Hashable, Match] = {}
+    reported: list[Pair] = []
+    for match, shape in shaped:
+        if shape in first:
+            reported.append((match, first[shape], "identical to"))
+        else:
+            first[shape] = match
+    return reported, [(match, shape) for shape, match in first.items()]
+
+
+def similar(distinct: list[tuple[Match, Hashable]], compare: Callable, least: float) -> list[Pair]:
+    pairs = compare([shape for _, shape in distinct], least)
+    return [(distinct[other][0], distinct[one][0], f"{int(100 * ratio)} percent identical to") for other, one, ratio in closest(pairs)]
 
 
 def names_of(selector: Selector, text: str) -> str:
@@ -143,24 +162,15 @@ class Engine:
 
     def unique(self, rule: Rule) -> Iterator[Finding]:
         found = [match for selector in rule.selectors for match in self.found(rule, selector)]
-        reported: list[tuple[Match, Match, str]] = []
-        first: dict[tuple[str, ...], Match] = {}
-        for match in sorted(found, key=lambda match: (match.path, match.lines[0])):
-            shape = with_renamed_variables(match.text)
-            if len(shape) < rule.tokens:
-                continue
-            if shape in first:
-                reported.append((match, first[shape], "identical to"))
-            else:
-                first[shape] = match
+        shaped = [(match, with_renamed_variables(match.text)) for match in sorted(found, key=lambda match: (match.path, match.lines[0]))]
+        reported, distinct = identical([(match, shape) for match, shape in shaped if len(shape) >= rule.tokens])
         if rule.similar:
             long = [
                 (match, shape)
-                for shape, match in first.items()
+                for match, shape in distinct
                 if len(shape) >= rule.similar_tokens and not any(self.inside(name, match) for name in rule.similar_outside)
             ]
-            pairs = resemblances([shape for _, shape in long], rule.similar)
-            reported += [(long[other][0], long[one][0], f"{int(100 * ratio)} percent identical to") for other, one, ratio in closest(pairs)]
+            reported += similar(long, resemblances, rule.similar)
         reported += self.data_types(rule)
         for match, original, relation in reported:
             detail = f"{relation} {original.path}:{original.lines[0]}"
@@ -168,7 +178,7 @@ class Engine:
         if rule.similar:
             yield from self.fragments(rule, sorted({match.path for match in found}), [match for match, _, _ in reported])
 
-    def data_types(self, rule: Rule) -> list[tuple[Match, Match, str]]:
+    def data_types(self, rule: Rule) -> list[Pair]:
         types = sorted((match for selector in rule.types for match in self.found(rule, selector)), key=lambda match: (match.path, match.start))
         spans: dict[str, list[tuple[int, int]]] = defaultdict(list)
         for index, match in enumerate(types):
@@ -182,21 +192,10 @@ class Engine:
             field = field_of(match.text)
             if position >= 0 and field:
                 fields[listed[position][1]].add(field)
-        reported: list[tuple[Match, Match, str]] = []
-        first: dict[frozenset, Match] = {}
-        distinct: list[tuple[Match, frozenset]] = []
-        for index, match in enumerate(types):
-            shape = frozenset(fields[index])
-            if len(shape) < rule.fields:
-                continue
-            if shape in first:
-                reported.append((match, first[shape], "identical to"))
-            else:
-                first[shape] = match
-                distinct.append((match, shape))
+        shaped = [(match, frozenset(fields[index])) for index, match in enumerate(types)]
+        reported, distinct = identical([(match, shape) for match, shape in shaped if len(shape) >= rule.fields])
         if rule.similar:
-            pairs = overlaps([shape for _, shape in distinct], rule.similar)
-            reported += [(distinct[other][0], distinct[one][0], f"{int(100 * ratio)} percent identical to") for other, one, ratio in closest(pairs)]
+            reported += similar(distinct, overlaps, rule.similar)
         return reported
 
     def fragments(self, rule: Rule, paths: list[str], reported: list[Match]) -> Iterator[Finding]:
@@ -209,7 +208,7 @@ class Engine:
                 for number, text in enumerate(lines, start=1)
                 if text.strip() and any(self.inside(name, self.line(path, number, text)) for name in rule.similar_outside)
             ]
-            for begin, end in zip([0] + excluded, excluded + [len(lines) + 1]):
+            for begin, end in zip([0, *excluded], [*excluded, len(lines) + 1], strict=True):
                 stretch = "\n".join(lines[begin : end - 1])
                 tokens, numbers, line, counted = [], [], begin + 1, 0
                 for token in code_tokens(stretch):

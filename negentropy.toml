@@ -1,1 +1,8 @@
 public = []
+
+[imports]
+yaml = ["src/negentropy/rules.py", "src/negentropy/syntax.py"]
+tomllib = ["src/negentropy/config.py"]
+subprocess = ["src/negentropy/codebase.py", "src/negentropy/syntax.py"]
+pyyaml = []
+ast-grep-cli = []
