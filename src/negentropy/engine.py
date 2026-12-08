@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import unicodedata
 from bisect import bisect_right
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import replace
 from functools import cached_property
 from typing import Iterator
@@ -12,7 +12,9 @@ from negentropy.codebase import Codebase
 from negentropy.config import CONFIG_NAME, budget_lines, matches
 from negentropy.finding import Finding
 from negentropy.rules import Rule, Rulebook, Selector
-from negentropy.structure import code_tokens, repeats, resemblances, shape_of, significant_digits, with_renamed_variables
+from negentropy.structure import (
+    closest, code_tokens, field_of, overlaps, repeats, resemblances, shape_of, significant_digits, with_renamed_variables,
+)
 from negentropy.syntax import Match, parse
 
 
@@ -35,7 +37,7 @@ class Engine:
 
     @cached_property
     def parsed(self) -> dict[Selector, list[Match]]:
-        of_rules = [selector for rule in self.book.about("codebase") for selector in rule.selectors]
+        of_rules = [selector for rule in self.book.about("codebase") for selector in rule.every_selector]
         of_scopes = [selector for scope in self.book.scopes.values() for selector in scope.selectors]
         syntactic = [selector for selector in of_rules + of_scopes if selector.rule is not None]
         return parse(self.codebase.root, self.codebase.files, syntactic, self.book.languages)
@@ -156,16 +158,45 @@ class Engine:
                 for shape, match in first.items()
                 if len(shape) >= rule.similar_tokens and not any(self.inside(name, match) for name in rule.similar_outside)
             ]
-            nearest: dict[int, tuple[float, int]] = {}
-            for (one, other), ratio in resemblances([shape for _, shape in long], rule.similar).items():
-                nearest[other] = max(nearest.get(other, (0.0, one)), (ratio, one))
-            for other, (ratio, one) in sorted(nearest.items()):
-                reported.append((long[other][0], long[one][0], f"{int(100 * ratio)} percent identical to"))
+            pairs = resemblances([shape for _, shape in long], rule.similar)
+            reported += [(long[other][0], long[one][0], f"{int(100 * ratio)} percent identical to") for other, one, ratio in closest(pairs)]
+        reported += self.data_types(rule)
         for match, original, relation in reported:
             detail = f"{relation} {original.path}:{original.lines[0]}"
             yield Finding(rule.name, match.path, match.lines[0], detail, self.reason(rule, match))
         if rule.similar:
             yield from self.fragments(rule, sorted({match.path for match in found}), [match for match, _, _ in reported])
+
+    def data_types(self, rule: Rule) -> list[tuple[Match, Match, str]]:
+        types = sorted((match for selector in rule.types for match in self.found(rule, selector)), key=lambda match: (match.path, match.start))
+        spans: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        for index, match in enumerate(types):
+            spans[match.path].append((match.start, index))
+        fields: dict[int, set[tuple[str, str]]] = defaultdict(set)
+        for match in (match for selector in rule.type_fields for match in self.selected(selector)):
+            listed = spans.get(match.path, [])
+            position = bisect_right(listed, (match.start, len(types))) - 1
+            while position >= 0 and types[listed[position][1]].end < match.end:
+                position -= 1
+            field = field_of(match.text)
+            if position >= 0 and field:
+                fields[listed[position][1]].add(field)
+        reported: list[tuple[Match, Match, str]] = []
+        first: dict[frozenset, Match] = {}
+        distinct: list[tuple[Match, frozenset]] = []
+        for index, match in enumerate(types):
+            shape = frozenset(fields[index])
+            if len(shape) < rule.fields:
+                continue
+            if shape in first:
+                reported.append((match, first[shape], "identical to"))
+            else:
+                first[shape] = match
+                distinct.append((match, shape))
+        if rule.similar:
+            pairs = overlaps([shape for _, shape in distinct], rule.similar)
+            reported += [(distinct[other][0], distinct[one][0], f"{int(100 * ratio)} percent identical to") for other, one, ratio in closest(pairs)]
+        return reported
 
     def fragments(self, rule: Rule, paths: list[str], reported: list[Match]) -> Iterator[Finding]:
         places: list[tuple[str, list[int]]] = []

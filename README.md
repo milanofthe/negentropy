@@ -66,8 +66,10 @@ budget is an edit of negentropy.toml by the owner.
 The check `duplicate` reports a function that is identical to another one except for the names of
 its variables and has at least `tokens` tokens (25). It also reports a function or a stretch of code
 with at least `similar_tokens` tokens (80) of which the fraction `similar` (0.9) agrees with another
-place. Other names of variables and other line breaks do not hide a copy. The table `duplicate` sets
-other values for the three numbers.
+place. Other names of variables and other line breaks do not hide a copy. It also reports a struct
+with named fields or a class with annotated fields that has at least `fields` fields (3) of which the
+fraction `similar` agrees in name and type with the fields of another one. The table `duplicate` sets
+other values for the four numbers.
 
 An entry under `allow` is a regular expression for one check. A finding of that check is not
 reported if the expression matches its path followed by its source line, for example
@@ -90,7 +92,7 @@ where each of these changes needs a reason.
 
 negentropy runs in two places. It installs no hooks and never runs by itself.
 
-- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.16.0` after a checkout with
+- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.17.0` after a checkout with
   `fetch-depth: 0`. The step writes the report and the list of `negentropy changes` to the summary of
   the run.
 - By hand in a checkout, `negentropy check` reports the whole codebase. `negentropy check --against

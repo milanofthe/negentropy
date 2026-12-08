@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 import re
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
+from itertools import combinations
 
 SHINGLE_TOKENS = 6
 COMMON_SHINGLE = 64
@@ -12,6 +13,7 @@ TOKEN = re.compile(
     r"""|[A-Za-z_][A-Za-z_0-9]*|\d\w*(?:\.(?!\.)\w*)?(?:(?<=[eE])[+-]\d\w*)?|\S""",
     re.S,
 )
+FIELD = re.compile(r"(?:pub\b(?:\s*\([^)]*\))?\s*)?((?:r#)?\w+)\s*:(?!:)\s*(.+?)(?:\s*=.*)?", re.S)
 KEPT = frozenset(
     "if else elif for while loop match return break continue in let mut fn def class try except finally raise "
     "with yield lambda not and or is as await async unsafe move ref where true false True False None".split()
@@ -68,6 +70,28 @@ def resemblances(shapes: list[tuple[str, ...]], least: float) -> dict[tuple[int,
                 if ratio >= least:
                     found[(one, other)] = ratio
     return found
+
+
+def closest(pairs: dict[tuple[int, int], float]) -> list[tuple[int, int, float]]:
+    nearest: dict[int, tuple[float, int]] = {}
+    for (one, other), ratio in pairs.items():
+        nearest[other] = max(nearest.get(other, (0.0, one)), (ratio, one))
+    return [(other, one, ratio) for other, (ratio, one) in sorted(nearest.items())]
+
+
+def field_of(declaration: str) -> tuple[str, str] | None:
+    found = FIELD.fullmatch(declaration.strip())
+    return (found.group(1), "".join(found.group(2).split())) if found else None
+
+
+def overlaps(sets: list[frozenset], least: float) -> dict[tuple[int, int], float]:
+    holders: dict[object, list[int]] = defaultdict(list)
+    for number, members in enumerate(sets):
+        for member in members:
+            holders[member].append(number)
+    shared = Counter(pair for numbers in holders.values() for pair in combinations(numbers, 2))
+    ratios = {(one, other): 2 * count / (len(sets[one]) + len(sets[other])) for (one, other), count in shared.items()}
+    return {pair: ratio for pair, ratio in ratios.items() if ratio >= least}
 
 
 @dataclass(frozen=True)

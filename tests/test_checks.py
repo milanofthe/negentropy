@@ -853,3 +853,29 @@ def test_a_stretch_of_code_copied_into_another_function_is_a_duplicate(repo, mon
     assert capsys.readouterr().out.endswith(
         "\n- [ ] src/refine.rs:6  duplicate: The refinement is merged with the factorization in the next release.\n"
     )
+
+
+FACTORS = "/// The factors.\nstruct Factors {\n    m: usize,\n    n: usize,\n    k: usize,\n    u: Vec<C>,\n    v: Vec<C>,\n}\n"
+
+
+def test_a_data_type_with_the_fields_of_another_one_is_a_duplicate(repo):
+    write(repo, {
+        "src/aca.rs": FACTORS,
+        "src/hlu.rs": (
+            "pub(crate) struct Rk {\n    m: usize,\n    n: usize,\n    k: usize,\n    pub u: Vec<C>,\n    pub v: Vec < C >,\n}\n"
+            "pub struct Coarse {\n    m: usize,\n    n: usize,\n    k: usize,\n    u: Vec<f32>,\n    v: Vec<f32>,\n}\n"
+            "pub struct Range {\n    start: usize,\n    end: usize,\n}\n"
+            "pub struct Span {\n    start: usize,\n    end: usize,\n}\n"
+            "pub enum Shape {\n    Low { m: usize, n: usize, k: usize, u: Vec<C>, v: Vec<C> },\n}\n"
+        ),
+        "tool/ports.py": (
+            "@dataclass\nclass Probe:\n    \"\"\"A probe.\n\n    Note: on a layer\n    \"\"\"\n    layer: int\n    a: tuple[float, float]\n    b: tuple[float, float]\n"
+            "    def length(self) -> float:\n        width: float = 0.0\n        return width\n"
+            "@dataclass\nclass PortSegment:\n    layer: int\n    a: tuple[float, float]\n    b: tuple[float, float] = (0.0, 0.0)\n"
+        ),
+    })
+    findings = [(f.path, f.line, f.detail) for f in engine.findings(Codebase(repo)) if f.check == "duplicate"]
+    assert findings == [("src/hlu.rs", 1, "identical to src/aca.rs:2"), ("tool/ports.py", 14, "identical to tool/ports.py:2")]
+
+    write(repo, {"negentropy.toml": "[duplicate]\nfields = 2\n"})
+    assert ("src/hlu.rs", 19) in {(f.path, f.line) for f in engine.findings(Codebase(repo)) if f.check == "duplicate"}

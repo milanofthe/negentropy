@@ -7,6 +7,7 @@ tokens: 25
 similar: 0.9
 similar_tokens: 80
 similar_not_in: [case]
+fields: 3
 message: >-
   This code repeats the code at the place that the finding names. Either this function is identical
   to another function except for the names of its variables, or this function or this stretch of
@@ -18,6 +19,10 @@ message: >-
   codebase for an existing function before you write a new helper. A function whose body is one
   call, one field or one reference is not reported, because a thin forwarder repeats no logic. Do
   not move the copies into a macro, because the copies then still exist and no check reads them.
+  A struct with named fields or a class with annotated fields is reported if it has at least three
+  fields and at least 90 percent of them agree in name and type with the fields of another one. The
+  names of the fields identify the concept, so the two types hold the same data. Keep one type and
+  use it in both places. If one of them adds fields or an invariant, build it from the other one.
 select:
   - language: rust
     rule:
@@ -47,3 +52,33 @@ select:
         has:
           field: body
           regex: '^\.\.\.$'
+select_types:
+  - language: rust
+    rule:
+      kind: struct_item
+      has:
+        field: body
+        kind: field_declaration_list
+  - language: python
+    rule:
+      kind: class_definition
+select_fields:
+  - language: rust
+    rule:
+      kind: field_declaration
+      inside:
+        kind: field_declaration_list
+        inside:
+          kind: struct_item
+  - language: python
+    rule:
+      kind: assignment
+      has:
+        field: type
+        kind: type
+      inside:
+        kind: expression_statement
+        inside:
+          kind: block
+          inside:
+            kind: class_definition

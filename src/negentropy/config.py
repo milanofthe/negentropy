@@ -10,7 +10,7 @@ from negentropy.finding import ToolError
 
 CONFIG_NAME = "negentropy.toml"
 REPORTED_KEYS = {"check", "match", "reason"}
-DUPLICATE_KEYS = {"tokens", "similar", "similar_tokens"}
+DUPLICATE_KEYS = {"tokens", "similar", "similar_tokens", "fields"}
 TABLE = re.compile(r"\s*\[\s*([^\]]*?)\s*\]\s*(#.*)?$")
 BUDGET_ENTRY = re.compile(r"(\s*(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[\w.-]+)\s*=\s*)(\d[\d_]*)(.*)$")
 

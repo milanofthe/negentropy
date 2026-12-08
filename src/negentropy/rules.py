@@ -17,6 +17,7 @@ SELECTOR_KEYS = {
 SHARED_KEYS = {"matches", "unless", "in", "not_in", "detail", "digits_over", "digits_up_to"}
 RULE_KEYS = SHARED_KEYS | {
     "name", "message", "cleanup", "phase", "kind", "subject", "select", "tokens", "similar", "similar_tokens", "similar_not_in", "unless_subject",
+    "fields", "select_types", "select_fields",
 }
 KINDS = {"each", "unique", "budget", "unmatched"}
 
@@ -74,9 +75,9 @@ class Selector:
         )
 
 
-def selectors(raw: dict, source: str) -> tuple[Selector, ...]:
-    shared = {key: raw[key] for key in SHARED_KEYS if key in raw}
-    return tuple(Selector.of(entry, shared, source) for entry in raw.get("select", []))
+def selectors(raw: dict, source: str, key: str = "select") -> tuple[Selector, ...]:
+    shared = {name: raw[name] for name in SHARED_KEYS if name in raw}
+    return tuple(Selector.of(entry, shared, source) for entry in raw.get(key, []))
 
 
 @dataclass(frozen=True, eq=False)
@@ -90,6 +91,9 @@ class Rule:
     similar: float = 0.0
     similar_tokens: int = 0
     similar_outside: tuple[str, ...] = ()
+    fields: int = 0
+    types: tuple[Selector, ...] = ()
+    type_fields: tuple[Selector, ...] = ()
     unless_subject: re.Pattern | None = None
     cleanup: str = ""
     phase: str = ""
@@ -114,10 +118,18 @@ class Rule:
             similar=raw.get("similar", 0.0),
             similar_tokens=raw.get("similar_tokens", 0),
             similar_outside=listed(raw.get("similar_not_in")),
+            fields=raw.get("fields", 0),
+            types=selectors(raw, source, "select_types"),
+            type_fields=selectors(raw, source, "select_fields"),
             unless_subject=re.compile(raw["unless_subject"]) if "unless_subject" in raw else None,
             cleanup=raw.get("cleanup", ""),
             phase=raw.get("phase", ""),
         )
+
+    @property
+    def every_selector(self) -> tuple[Selector, ...]:
+        return self.selectors + self.types + self.type_fields
+
 
 @dataclass(frozen=True, eq=False)
 class Scope:
@@ -177,7 +189,7 @@ class Rulebook:
             )
         book = cls(tuple(rule for rule in rules if rule.name not in config.off), phases, scopes, base["languages"], base["terms"], base["reported"])
         for rule in book.rules:
-            for named in [selector.within + selector.outside for selector in rule.selectors] + [rule.similar_outside]:
+            for named in [selector.within + selector.outside for selector in rule.every_selector] + [rule.similar_outside]:
                 missing = set(named) - set(scopes)
                 if missing:
                     raise ToolError(f"{rule.name}: unknown scopes {sorted(missing)}; the existing scopes are {sorted(scopes)}")
