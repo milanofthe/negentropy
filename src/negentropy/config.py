@@ -66,7 +66,11 @@ class Config:
 
 
 def key_path(document: str) -> tuple[str, ...]:
-    path, table = [], tomllib.loads(document)
+    try:
+        table = tomllib.loads(document)
+    except tomllib.TOMLDecodeError:
+        return ()
+    path = []
     while isinstance(table, dict) and len(table) == 1:
         key = next(iter(table))
         path.append(key)
@@ -79,11 +83,11 @@ def key_lines(text: str) -> dict[tuple[str, ...], int]:
     for number, line in enumerate(text.splitlines(), start=1):
         header = TABLE.match(line)
         entry = ENTRY.match(line)
-        if header:
-            table = key_path(f"[{header.group(1)}]")
+        if header and (path := key_path(f"[{header.group(1)}]")):
+            table = path
             found.setdefault(table, number)
-        elif entry:
-            found.setdefault(table + key_path(f"{entry.group(1)} = 0")[:1], number)
+        elif entry and (path := key_path(f"{entry.group(1)} = 0")):
+            found.setdefault(table + path[:1], number)
     return found
 
 

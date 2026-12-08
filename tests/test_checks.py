@@ -913,7 +913,8 @@ IMPORTING = {
     "vendor/rslab/Cargo.toml": "[package]\nname = \"rslab\"\n",
     "tool/pyproject.toml": (
         "[project]\nname = \"tool\"\ndependencies = [\n  \"numpy>=1.20\",\n  \"PyYAML>=6\",\n]\n\n"
-        "[project.optional-dependencies]\ntest = [\"tool[extra]\", \"pytest\"]\n"
+        "[project.optional-dependencies]\ntest = [\"tool[extra]\", \"pytest\"]\n\n"
+        "[tool.grid]\nsizes = [\n  [1, 2],\n  [3, 4]\n]\n"
     ),
     "tool/run.py": "import numpy.linalg as la\nfrom yaml import safe_load\nfrom . import local\nimport os.path\n",
 }
