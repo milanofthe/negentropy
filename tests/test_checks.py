@@ -135,7 +135,7 @@ def test_a_markdown_file_fails_unless_it_is_a_readme_or_listed_content(repo):
 
 def test_a_character_outside_ascii_fails_unless_the_project_lists_it(repo):
     write(repo, {"text.txt": f"a dash {EM_DASH} here\nGru{SHARP_S}\n", "data/raw.txt": f"{EM_DASH}\n",
-                 "negentropy.toml": f'exempt = ["data/**"]\ncharacters = "\\u00df"\n'})
+                 "negentropy.toml": 'exempt = ["data/**"]\ncharacters = "\\u00df"\n'})
     assert found(repo) == {("text.txt", 1, "characters")}
 
 
@@ -967,3 +967,10 @@ def test_a_new_dependency_and_its_first_import_in_a_crate_are_listed(repo, monke
         "- crates/solver/src/lib.rs:6  faer, first import for crates/solver/Cargo.toml",
     ]
     assert "\n- imports faer: crates/runtime/src/linalg.rs\n" in printed
+
+
+def test_a_configuration_that_is_not_toml_is_named_in_the_error(repo, monkeypatch, capsys):
+    write(repo, {"negentropy.toml": "public = [\n"})
+    monkeypatch.chdir(repo)
+    assert main([]) == 2
+    assert capsys.readouterr().err.startswith("negentropy: negentropy.toml: ")

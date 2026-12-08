@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import tomllib
 from dataclasses import dataclass, field, fields
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 from negentropy.finding import ToolError
@@ -17,7 +17,7 @@ ENTRY = re.compile(rf"\s*({KEY})\s*=")
 BUDGET_ENTRY = re.compile(rf"(\s*({KEY})\s*=\s*)(\d[\d_]*)(.*)$")
 
 
-@lru_cache(maxsize=None)
+@cache
 def glob_pattern(glob: str) -> re.Pattern[str]:
     parts = re.split(r"(\*\*/|\*\*|\*|\?)", glob)
     translated = {"**/": "(.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}
@@ -49,7 +49,10 @@ class Config:
         path = root / CONFIG_NAME
         if not path.exists():
             return cls()
-        raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        try:
+            raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        except tomllib.TOMLDecodeError as error:
+            raise ToolError(f"{CONFIG_NAME}: {error}") from error
         unknown = set(raw) - {entry.name for entry in fields(cls)}
         if unknown:
             raise ToolError(f"{CONFIG_NAME}: unknown keys {sorted(unknown)}")
@@ -65,10 +68,16 @@ class Config:
         return cls(**{key: tuple(value) if isinstance(value, list) else value for key, value in raw.items()})
 
 
-def key_path(document: str) -> tuple[str, ...]:
+def toml(text: str) -> dict | None:
     try:
-        table = tomllib.loads(document)
+        return tomllib.loads(text)
     except tomllib.TOMLDecodeError:
+        return None
+
+
+def key_path(document: str) -> tuple[str, ...]:
+    table = toml(document)
+    if table is None:
         return ()
     path = []
     while isinstance(table, dict) and len(table) == 1:
