@@ -10,6 +10,7 @@ from typing import Iterator
 
 from negentropy.codebase import Codebase
 from negentropy.config import CONFIG_NAME, budget_lines, matches
+from negentropy.dependencies import PATHS, Manifest, manifest, named, segments
 from negentropy.finding import Finding
 from negentropy.rules import Rule, Rulebook, Selector
 from negentropy.structure import (
@@ -255,6 +256,46 @@ class Engine:
             detail = f"{group}: {count} code lines, {side} the budget of {allowed}"
             yield Finding(rule.name, CONFIG_NAME, match.lines[0], detail, self.reason(rule, match))
 
+    @cached_property
+    def manifests(self) -> list[Manifest]:
+        found = (manifest(path, lines) for path, lines in self.codebase.texts.items())
+        return [entry for entry in found if entry]
+
+    def imported(self, selectors: tuple[Selector, ...]) -> list[tuple[Match, str]]:
+        found = [
+            (match, path)
+            for selector in selectors
+            for match in self.selected(selector)
+            for path in PATHS[selector.languages[0]](match.text)
+        ]
+        return sorted(found, key=lambda item: (item[0].path, item[0].lines[0]))
+
+    def imports(self, rule: Rule) -> Iterator[Finding]:
+        entries = self.codebase.config.imports
+        if not entries:
+            return
+        keys = sorted(((segments(key), key) for key in entries), key=lambda item: -len(item[0]))
+        seen = set()
+        for match, path in self.imported(rule.selectors):
+            parts = segments(path)
+            key = next((key for prefix, key in keys if parts[: len(prefix)] == prefix), None)
+            if key is None or matches(match.path, entries[key]) or self.allowed(rule, match):
+                continue
+            detail = f"{key} may only be used in {', '.join(entries[key]) or 'no path'}"
+            if (match.path, match.lines[0], key) not in seen:
+                seen.add((match.path, match.lines[0], key))
+                yield Finding(rule.name, match.path, match.lines[0], detail, self.reason(rule, match))
+        internal = {named(entry.package) for entry in self.manifests if entry.package}
+        entered = {named(key) for key in entries}
+        for entry in self.manifests:
+            for dependency in entry.dependencies:
+                if named(dependency.package) in internal or named(dependency.key) in entered:
+                    continue
+                match = Match(entry.path, (dependency.line,), "")
+                if not self.allowed(rule, match):
+                    detail = f"{dependency.key} has no entry under `imports`"
+                    yield Finding(rule.name, entry.path, dependency.line, detail, self.reason(rule, match))
+
     def unmatched(self, rule: Rule) -> Iterator[Finding]:
         lines = self.codebase.texts.get(CONFIG_NAME, [])
         headers = [n for n, text in enumerate(lines, start=1) if re.match(r"\s*\[\[reported\]\]", text)]
@@ -265,7 +306,7 @@ class Engine:
 
     def findings(self) -> list[Finding]:
         rules = self.book.about("codebase")
-        kinds = {"each": self.each, "unique": self.unique, "budget": self.budget}
+        kinds = {"each": self.each, "unique": self.unique, "budget": self.budget, "imports": self.imports}
         found = [finding for rule in rules if rule.kind in kinds for finding in kinds[rule.kind](rule)]
         return found + [finding for rule in rules if rule.kind == "unmatched" for finding in self.unmatched(rule)]
 

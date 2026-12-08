@@ -19,7 +19,7 @@ RULE_KEYS = SHARED_KEYS | {
     "name", "message", "cleanup", "phase", "kind", "subject", "select", "tokens", "similar", "similar_tokens", "similar_not_in", "unless_subject",
     "fields", "select_types", "select_fields",
 }
-KINDS = {"each", "unique", "budget", "unmatched"}
+KINDS = {"each", "unique", "budget", "imports", "unmatched"}
 
 
 def listed(value) -> tuple:

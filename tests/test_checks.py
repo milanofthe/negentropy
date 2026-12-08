@@ -879,3 +879,71 @@ def test_a_data_type_with_the_fields_of_another_one_is_a_duplicate(repo):
 
     write(repo, {"negentropy.toml": "[duplicate]\nfields = 2\n"})
     assert ("src/hlu.rs", 19) in {(f.path, f.line) for f in engine.findings(Codebase(repo)) if f.check == "duplicate"}
+
+
+IMPORTING = {
+    "Cargo.toml": (
+        "[workspace]\nmembers = [\"crates/*\"]\n\n[workspace.dependencies]\n"
+        "rayon = \"1\"\nfaer = \"0.20\"\nrslab = { path = \"vendor/rslab\" }\n"
+    ),
+    "crates/runtime/Cargo.toml": (
+        "[package]\nname = \"mom-rt\"\n\n[dependencies]\nrayon.workspace = true\nfaer = { workspace = true }\n"
+        "num-complex = \"0.4\"\n\n[target.'cfg(windows)'.dependencies]\nwinapi = \"0.3\"\n\n"
+        "[dev-dependencies]\nlinear = { package = \"faer\", version = \"0.20\" }\n"
+    ),
+    "crates/runtime/src/par.rs": "pub use rayon::join;\nuse std::thread;\n",
+    "crates/solver/Cargo.toml": (
+        "[package]\nname = \"solver\"\n\n[dependencies]\nmom-rt = { path = \"../runtime\" }\nrayon = { workspace = true }\n"
+    ),
+    "crates/solver/src/lib.rs": (
+        "use std::{thread, sync::Mutex};\n"
+        "use mom_rt::par;\n"
+        "use std::threads::Pool;\n"
+        "pub fn solve() -> f64 {\n"
+        "    let (a, b) = rayon::join(|| 1.0, || 2.0);\n"
+        "    let m: faer::MatRef<'_, f64> = par::view();\n"
+        "    assert!(a < b, \"{} threads in rayon::join\", rayon::current_num_threads());\n"
+        "    a + b\n"
+        "}\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    use rayon::prelude::*;\n"
+        "}\n"
+    ),
+    "vendor/rslab/Cargo.toml": "[package]\nname = \"rslab\"\n",
+    "tool/pyproject.toml": (
+        "[project]\nname = \"tool\"\ndependencies = [\n  \"numpy>=1.20\",\n  \"PyYAML>=6\",\n]\n\n"
+        "[project.optional-dependencies]\ntest = [\"tool[extra]\", \"pytest\"]\n"
+    ),
+    "tool/run.py": "import numpy.linalg as la\nfrom yaml import safe_load\nfrom . import local\nimport os.path\n",
+}
+ALLOWED_IMPORTS = (
+    "exempt = [\"vendor/**\"]\n\n[imports]\n"
+    "rayon = [\"crates/runtime/src/par.rs\"]\n"
+    "\"std::thread\" = [\"crates/runtime/src/**\"]\n"
+    "num-complex = [\"**\"]\n"
+    "faer = [\"crates/runtime/src/linalg.rs\"]\n"
+    "numpy = [\"tool/linalg.py\"]\n"
+    "yaml = [\"**\"]\n"
+    "pytest = [\"**\"]\n"
+)
+
+
+def test_a_dependency_is_imported_only_where_its_entry_allows_and_needs_an_entry(repo):
+    write(repo, {**IMPORTING, "negentropy.toml": "exempt = [\"vendor/**\"]\n"})
+    assert [f for f in engine.findings(Codebase(repo)) if f.check == "imports"] == []
+
+    write(repo, {"negentropy.toml": ALLOWED_IMPORTS})
+    findings = {(f.path, f.line, f.detail) for f in engine.findings(Codebase(repo)) if f.check == "imports"}
+    assert findings == {
+        ("crates/solver/src/lib.rs", 1, "std::thread may only be used in crates/runtime/src/**"),
+        ("crates/solver/src/lib.rs", 5, "rayon may only be used in crates/runtime/src/par.rs"),
+        ("crates/solver/src/lib.rs", 6, "faer may only be used in crates/runtime/src/linalg.rs"),
+        ("crates/solver/src/lib.rs", 7, "rayon may only be used in crates/runtime/src/par.rs"),
+        ("tool/run.py", 1, "numpy may only be used in tool/linalg.py"),
+        ("Cargo.toml", 7, "rslab has no entry under `imports`"),
+        ("crates/runtime/Cargo.toml", 10, "winapi has no entry under `imports`"),
+        ("crates/runtime/Cargo.toml", 13, "linear has no entry under `imports`"),
+        ("tool/pyproject.toml", 5, "PyYAML has no entry under `imports`"),
+    }
+

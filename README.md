@@ -39,6 +39,11 @@ characters = "\u00e4\u00f6\u00fc\u00df"
 "crates/solver/src/**" = 18250
 "python/src/**" = 4120
 
+[imports]
+rayon = ["crates/runtime/src/par.rs"]
+"std::thread" = ["crates/runtime/src/**"]
+numpy = ["**"]
+
 [duplicate]
 similar_tokens = 120
 
@@ -62,6 +67,17 @@ and not test code. The check `budget` fails where a group has more code lines th
 also where it has fewer, so that a change that removes lines lowers the budget in the same change.
 `negentropy budget` lowers every budget to the count of its group and never raises one. A higher
 budget is an edit of negentropy.toml by the owner.
+
+The table `imports` lists the dependencies of the codebase. Each key is the prefix of an import path,
+and its value lists the globs of the paths whose code may import it, which is where the module lives
+that wraps the dependency. The check `imports` reports a Rust or Python import or a qualified path in
+Rust code outside the paths of its entry. The longest key that matches applies, and a key matches
+whole segments, so that `std::thread` covers `std::thread::spawn` but not `std::threads`. The check
+also reports a dependency in `Cargo.toml` or `pyproject.toml` without a key, unless it is a crate or
+package of the codebase itself. Names compare with hyphens read as underscores, and a renamed crate
+needs a key under the name that the code imports. A Python dependency compares by its distribution
+name, so a distribution with another import name, such as pyyaml with the module yaml, needs a key
+for each of the two names. Test code is not checked, and without the table the check reports nothing.
 
 The check `duplicate` reports a function that is identical to another one except for the names of
 its variables and has at least `tokens` tokens (25). It also reports a function or a stretch of code

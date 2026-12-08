@@ -1,0 +1,48 @@
+name: imports
+kind: imports
+message: >-
+  This code imports a dependency or a path of it outside the paths that its entry under `imports` in
+  negentropy.toml allows, or a manifest lists a dependency that has no entry under `imports`. The
+  finding names the allowed paths, which is where the module lives that wraps the dependency. Call
+  that module instead of a second entry to the same dependency, and extend the module if it lacks
+  what the code needs. A new dependency is the decision of the owner of the repository, so new code
+  uses the infrastructure that exists instead of adding a dependency or an entry under `imports`. If
+  the existing infrastructure cannot do what the code needs, keep the code and report the finding.
+cleanup: >-
+  Start with the dependency that has the most findings, and move its uses behind the module that
+  wraps it.
+not_in: [test]
+select:
+  - language: rust
+    rule:
+      any:
+        - kind: use_declaration
+        - kind: extern_crate_declaration
+  - language: rust
+    rule:
+      any:
+        - kind: scoped_identifier
+        - kind: scoped_type_identifier
+      not:
+        any:
+          - inside:
+              kind: use_declaration
+              stopBy: end
+          - inside:
+              kind: scoped_identifier
+          - inside:
+              kind: scoped_type_identifier
+  - language: rust
+    rule:
+      kind: token_tree
+      inside:
+        kind: macro_invocation
+      not:
+        inside:
+          kind: token_tree
+          stopBy: end
+  - language: python
+    rule:
+      any:
+        - kind: import_statement
+        - kind: import_from_statement

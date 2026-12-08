@@ -11,8 +11,10 @@ from negentropy.finding import ToolError
 CONFIG_NAME = "negentropy.toml"
 REPORTED_KEYS = {"check", "match", "reason"}
 DUPLICATE_KEYS = {"tokens", "similar", "similar_tokens", "fields"}
-TABLE = re.compile(r"\s*\[\s*([^\]]*?)\s*\]\s*(#.*)?$")
-BUDGET_ENTRY = re.compile(r"(\s*(\"(?:[^\"\\]|\\.)*\"|'[^']*'|[\w.-]+)\s*=\s*)(\d[\d_]*)(.*)$")
+KEY = r"\"(?:[^\"\\]|\\.)*\"|'[^']*'|[\w-]+(?:\s*\.\s*[\w-]+)*"
+TABLE = re.compile(r"\s*\[\[?\s*([^\[\]]*?)\s*\]\]?\s*(#.*)?$")
+ENTRY = re.compile(rf"\s*({KEY})\s*=")
+BUDGET_ENTRY = re.compile(rf"(\s*({KEY})\s*=\s*)(\d[\d_]*)(.*)$")
 
 
 @lru_cache(maxsize=None)
@@ -37,6 +39,7 @@ class Config:
     off: tuple[str, ...] = ()
     characters: str = ""
     budget: dict[str, int] = field(default_factory=dict)
+    imports: dict[str, list[str]] = field(default_factory=dict)
     duplicate: dict[str, float] = field(default_factory=dict)
     allow: dict[str, list[str]] = field(default_factory=dict)
     reported: tuple[dict[str, str], ...] = ()
@@ -55,22 +58,37 @@ class Config:
                 raise ToolError(f"{CONFIG_NAME}: an entry under `reported` needs the texts {sorted(REPORTED_KEYS)}")
         if not all(isinstance(value, int) and value >= 0 for value in raw.get("budget", {}).values()):
             raise ToolError(f"{CONFIG_NAME}: a budget under `budget` is a number of lines")
+        if not all(isinstance(globs, list) and all(isinstance(glob, str) for glob in globs) for globs in raw.get("imports", {}).values()):
+            raise ToolError(f"{CONFIG_NAME}: an entry under `imports` is a list of the globs of paths that may import it")
         if not set(raw.get("duplicate", {})) <= DUPLICATE_KEYS:
             raise ToolError(f"{CONFIG_NAME}: `duplicate` can only set {sorted(DUPLICATE_KEYS)}")
         return cls(**{key: tuple(value) if isinstance(value, list) else value for key, value in raw.items()})
 
 
-def budget_lines(text: str) -> dict[str, int]:
-    table, found = "", {}
+def key_path(document: str) -> tuple[str, ...]:
+    path, table = [], tomllib.loads(document)
+    while isinstance(table, dict) and len(table) == 1:
+        key = next(iter(table))
+        path.append(key)
+        table = table[key]
+    return tuple(path)
+
+
+def key_lines(text: str) -> dict[tuple[str, ...], int]:
+    table, found = (), {}
     for number, line in enumerate(text.splitlines(), start=1):
         header = TABLE.match(line)
+        entry = ENTRY.match(line)
         if header:
-            table = header.group(1)
-            continue
-        entry = BUDGET_ENTRY.match(line) if table == "budget" else None
-        if entry:
-            found[next(iter(tomllib.loads(f"{entry.group(2)} = 0")))] = number
+            table = key_path(f"[{header.group(1)}]")
+            found.setdefault(table, number)
+        elif entry:
+            found.setdefault(table + key_path(f"{entry.group(1)} = 0")[:1], number)
     return found
+
+
+def budget_lines(text: str) -> dict[str, int]:
+    return {path[1]: number for path, number in key_lines(text).items() if len(path) == 2 and path[0] == "budget"}
 
 
 def lowered_budgets(text: str, counts: dict[str, int]) -> str:
