@@ -102,8 +102,9 @@ that matches no finding is itself a finding. Whoever works on the code may add a
 `negentropy changes REVISION` lists the changes since a revision that pass every check and can still
 hide a problem: tests that were removed, bounds and tolerances of tests that changed, new functions
 that resemble an existing one, new
-suppressions of lints and tests, more code inside macro definitions, more unsafe code and new or
-wider exceptions in negentropy.toml, such as a higher budget. The command never fails. Its list is for the review of a pull request,
+suppressions of lints and tests, more code inside macro definitions, more unsafe code, new dependencies and
+the first import of a dependency in a crate or package, and new or wider exceptions in
+negentropy.toml, such as a higher budget. The command never fails. Its list is for the review of a pull request,
 where each of these changes needs a reason.
 
 negentropy runs in two places. It installs no hooks and never runs by itself.

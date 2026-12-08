@@ -138,9 +138,18 @@ changes:
             - kind: impl_item
               regex: '^unsafe\b'
 
+  - name: dependency
+    compare: dependency
+    select_of: imports
+    message: >-
+      These dependencies are new in a manifest since the revision, or a crate or package imports them
+      for the first time. A new dependency, and a new place that uses one directly, is the decision of
+      the owner of the repository. Use the infrastructure that the codebase has where it covers the
+      need, and name the reason for each dependency that remains.
+
   - name: exception
     compare: config
     message: >-
       These exceptions in negentropy.toml are new or wider than at the revision. Entries under `allow`,
-      `exempt` and `off`, a higher budget and the settings of the check `duplicate` are the decision of
-      the owner of the repository.
+      `exempt`, `off` and `imports`, a higher budget and the settings of the check `duplicate` are the
+      decision of the owner of the repository.

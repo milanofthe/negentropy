@@ -947,3 +947,22 @@ def test_a_dependency_is_imported_only_where_its_entry_allows_and_needs_an_entry
         ("tool/pyproject.toml", 5, "PyYAML has no entry under `imports`"),
     }
 
+
+def test_a_new_dependency_and_its_first_import_in_a_crate_are_listed(repo, monkeypatch, capsys):
+    write(repo, {**IMPORTING, "negentropy.toml": "exempt = [\"vendor/**\"]\n"})
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "Start")
+    monkeypatch.chdir(repo)
+    write(repo, {
+        "crates/solver/Cargo.toml": IMPORTING["crates/solver/Cargo.toml"] + "faer = { workspace = true }\n",
+        "crates/runtime/src/pool.rs": "use rayon::ThreadPool;\n",
+        "negentropy.toml": ALLOWED_IMPORTS,
+    })
+    assert main(["changes", "HEAD"]) == 0
+    printed = capsys.readouterr().out
+    section = printed.split("## dependency (2)\n")[1].split("\n\n## ")[0]
+    assert section.splitlines()[-2:] == [
+        "- crates/solver/Cargo.toml:7  faer",
+        "- crates/solver/src/lib.rs:6  faer, first import for crates/solver/Cargo.toml",
+    ]
+    assert "\n- imports faer: crates/runtime/src/linalg.rs\n" in printed

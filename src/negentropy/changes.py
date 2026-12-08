@@ -5,12 +5,13 @@ import tempfile
 from collections import Counter
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import yaml
 
 from negentropy.codebase import Codebase, export, git, has_revision
 from negentropy.config import DUPLICATE_KEYS, Config
+from negentropy.dependencies import named, segments
 from negentropy.engine import Engine
 from negentropy.finding import ToolError
 from negentropy.rules import PACKAGE, Rule, Rulebook, Selector, selectors
@@ -18,7 +19,7 @@ from negentropy.structure import resemblances, with_renamed_variables
 from negentropy.syntax import Match
 
 SHOWN_CHARACTERS = 100
-CHANGE_KEYS = {"name", "compare", "message", "select", "named", "value", "through", "lines", "similar", "tokens"}
+CHANGE_KEYS = {"name", "compare", "message", "select", "select_of", "named", "value", "through", "lines", "similar", "tokens"}
 WORD = re.compile(r"\b[A-Za-z_]\w*\b")
 
 
@@ -44,7 +45,7 @@ class Change:
             name=raw["name"],
             message=raw["message"],
             compare=raw["compare"],
-            selectors=selectors(raw, "changes.yml"),
+            selectors=Rule.load(PACKAGE / "checks" / f"{raw['select_of']}.yml").selectors if "select_of" in raw else selectors(raw, "changes.yml"),
             named=re.compile(raw["named"], re.M) if "named" in raw else None,
             value=re.compile(raw["value"]) if "value" in raw else None,
             through=raw.get("through", ""),
@@ -186,6 +187,26 @@ def resembles(change: Change, before: Side, now: Side) -> list[str]:
     return listed
 
 
+def dependency(change: Change, before: Side, now: Side) -> list[str]:
+    def entered(side: Side) -> dict[tuple[str, ...], str]:
+        manifests = sorted(side.engine.manifests, key=lambda entry: -len(PurePosixPath(entry.path).parent.parts))
+        found = {
+            (entry.path, dependency.key): f"- {entry.path}:{dependency.line}  {dependency.key}"
+            for entry in side.engine.manifests
+            for dependency in entry.dependencies
+        }
+        for match, path in side.engine.imported(change.selectors):
+            owner = next((entry for entry in manifests if PurePosixPath(entry.path).parent in PurePosixPath(match.path).parents), None)
+            keys = {named(dependency.key): dependency.key for dependency in owner.dependencies} if owner else {}
+            key = keys.get(segments(path)[0])
+            if key:
+                found.setdefault((owner.path, key, "import"), located(match, f"{key}, first import for {owner.path}"))
+        return found
+
+    old = entered(before)
+    return [line for key, line in entered(now).items() if key not in old]
+
+
 def config(change: Change, before: Side, now: Side) -> list[str]:
     old, new = before.config, now.config
     listed = [
@@ -201,6 +222,12 @@ def config(change: Change, before: Side, now: Side) -> list[str]:
         for group, count in sorted(new.budget.items())
         if group in old.budget and count > old.budget[group]
     ]
+    listed += [
+        f"- imports {key}: {glob}"
+        for key, globs in sorted(new.imports.items())
+        for glob in globs
+        if glob not in old.imports.get(key, ())
+    ]
     built_in = Rule.load(PACKAGE / "checks" / "duplicate.yml")
     settings = [
         (key, old.duplicate.get(key, getattr(built_in, key)), new.duplicate.get(key, getattr(built_in, key)))
@@ -210,7 +237,7 @@ def config(change: Change, before: Side, now: Side) -> list[str]:
     return listed
 
 
-COMPARISONS = {"gone": gone, "changed": changed, "more": more, "resembles": resembles, "config": config}
+COMPARISONS = {"gone": gone, "changed": changed, "more": more, "resembles": resembles, "dependency": dependency, "config": config}
 
 
 def report(root: Path, revision: str) -> str:
