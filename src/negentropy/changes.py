@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 import tempfile
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
 from difflib import SequenceMatcher
 from pathlib import Path, PurePosixPath
@@ -13,12 +13,19 @@ from negentropy.dependencies import named, segments
 from negentropy.engine import Engine
 from negentropy.finding import ToolError
 from negentropy.rules import PACKAGE, Rule, Rulebook, Selector, read_yaml, selectors
-from negentropy.structure import resemblances, with_renamed_variables
+from negentropy.structure import arguments, parameters, resemblances, with_renamed_variables
 from negentropy.syntax import Match
 
 SHOWN_CHARACTERS = 100
-CHANGE_KEYS = {"name", "compare", "message", "select", "select_of", "named", "value", "through", "lines", "similar", "tokens"}
+CHANGE_KEYS = {
+    "name", "compare", "message", "select", "select_of", "named", "value", "through", "lines", "similar", "tokens",
+    "select_uses", "used", "most", "parameters",
+}
 WORD = re.compile(r"\b[A-Za-z_]\w*\b")
+
+
+def first_group(found: re.Match | None) -> str:
+    return next((group for group in found.groups() if group), "") if found else ""
 
 
 @dataclass(frozen=True, eq=False)
@@ -33,6 +40,10 @@ class Change:
     lines: bool = False
     similar: float = 1.0
     tokens: int = 0
+    uses: tuple[Selector, ...] = ()
+    used: re.Pattern | None = None
+    most: int = 0
+    parameters: bool = False
 
     @classmethod
     def of(cls, raw: dict) -> Change:
@@ -50,11 +61,17 @@ class Change:
             lines=bool(raw.get("lines")),
             similar=raw.get("similar", 1.0),
             tokens=raw.get("tokens", 0),
+            uses=selectors(raw, "changes.yml", "select_uses"),
+            used=re.compile(raw["used"]) if "used" in raw else None,
+            most=raw.get("most", 0),
+            parameters=bool(raw.get("parameters")),
         )
 
     def name_of(self, match: Match) -> str:
-        found = self.named.search(match.text) if self.named else None
-        return next((group for group in found.groups() if group), "") if found else ""
+        return first_group(self.named.search(match.text) if self.named else None)
+
+    def used_in(self, match: Match) -> list[str]:
+        return [first_group(found) for found in self.used.finditer(match.text)]
 
     def values_of(self, match: Match) -> list[str]:
         if self.value is None:
@@ -63,10 +80,10 @@ class Change:
 
 
 class Side:
-    def __init__(self, root: Path, changes: tuple[Change, ...], files: list[str] | None = None):
+    def __init__(self, root: Path, changes: tuple[Change, ...], files: list[str] | None = None, uses: bool = True):
         self.config = Config.load(root)
         book = Rulebook.load(root, self.config)
-        rules = tuple(Rule(change.name, change.message, selectors=change.selectors) for change in changes)
+        rules = tuple(Rule(change.name, change.message, selectors=change.selectors + (change.uses if uses else ())) for change in changes)
         self.engine = Engine(Codebase(root, self.config, files), replace(book, rules=rules))
         self.changes = {change.name: change for change in changes}
         self.selected: dict[str, list[Match]] = {}
@@ -185,6 +202,41 @@ def resembles(change: Change, before: Side, now: Side) -> list[str]:
     return listed
 
 
+def defined(change: Change, match: Match) -> list[tuple[str, str, int]]:
+    name = change.name_of(match)
+    if not change.parameters:
+        return [(name, "", 0)]
+    return [(name, part, position) for position, (part, default) in enumerate(parameters(match.text)) if default]
+
+
+def uses(change: Change, before: Side, now: Side) -> list[str]:
+    old = {(match.path, name, part) for match in before.matches(change) for name, part, _ in defined(change, match)}
+    new = [
+        (match, name, part, position)
+        for match in now.matches(change)
+        for name, part, position in defined(change, match)
+        if (match.path, name, part) not in old
+    ]
+    positions: dict[str, set[tuple[int, str]]] = defaultdict(set)
+    for _, name, part, position in new:
+        positions[name].add((position, part))
+    counted: Counter[tuple[str, str]] = Counter()
+    for match in [match for selector in change.uses for match in now.engine.selected(selector)]:
+        for name in change.used_in(match):
+            if not change.parameters:
+                counted[(name, "")] += 1
+            elif name in positions or not name:
+                for positional, keywords, starred in arguments(match.text):
+                    passed = {part for position, part in positions.get(name, ()) if starred or position < positional}
+                    counted.update((name, part) for part in passed | keywords)
+    listed = []
+    for match, name, part, _ in new:
+        count = counted[(name, part)] + counted[("", part)]
+        if count <= change.most:
+            listed.append(located(match, f"{name}.{part}: {count}" if part else f"{name}: {count}"))
+    return listed
+
+
 def dependency(change: Change, before: Side, now: Side) -> list[str]:
     def entered(side: Side) -> dict[tuple[str, ...], str]:
         manifests = sorted(side.engine.manifests, key=lambda entry: -len(PurePosixPath(entry.path).parent.parts))
@@ -235,7 +287,9 @@ def config(change: Change, before: Side, now: Side) -> list[str]:
     return listed
 
 
-COMPARISONS = {"gone": gone, "changed": changed, "more": more, "resembles": resembles, "dependency": dependency, "config": config}
+COMPARISONS = {
+    "gone": gone, "changed": changed, "more": more, "resembles": resembles, "uses": uses, "dependency": dependency, "config": config,
+}
 
 
 def report(root: Path, revision: str) -> str:
@@ -246,7 +300,7 @@ def report(root: Path, revision: str) -> str:
     base = git(root, "merge-base", revision, "HEAD").strip()
     with tempfile.TemporaryDirectory() as directory:
         files = export(root, base, Path(directory))
-        before, now = Side(Path(directory), changes, files), Side(root, changes)
+        before, now = Side(Path(directory), changes, files, uses=False), Side(root, changes)
         sections = [(change, COMPARISONS[change.compare](change, before, now)) for change in changes]
     sections = [(change, listed) for change, listed in sections if listed]
     if not sections:

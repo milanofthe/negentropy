@@ -974,3 +974,105 @@ def test_a_configuration_that_is_not_toml_is_named_in_the_error(repo, monkeypatc
     monkeypatch.chdir(repo)
     assert main([]) == 2
     assert capsys.readouterr().err.startswith("negentropy: negentropy.toml: ")
+
+
+def changes_listed(repo, monkeypatch, capsys, start, change):
+    write(repo, start)
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "Start")
+    monkeypatch.chdir(repo)
+    write(repo, change)
+    assert main(["changes", "HEAD"]) == 0
+    sections = capsys.readouterr().out.split("\n## ")[1:]
+    return {section.split(" (")[0]: {line for line in section.splitlines() if line.startswith("- ")} for section in sections}
+
+
+def test_a_new_trait_or_interface_with_one_implementation_is_a_question(repo, monkeypatch, capsys):
+    start = {"src/old.rs": "pub trait Old {\n    fn run(&self);\n}\nimpl Old for Lu {\n    fn run(&self) {}\n}\n"}
+    change = {
+        "src/solve.rs": (
+            "pub trait Solver {\n    fn solve(&self, b: &mut [f64]);\n}\n"
+            "impl Solver for Lu {\n    fn solve(&self, b: &mut [f64]) {}\n}\n"
+            "pub trait Kernel<T> {\n    fn eval(&self, x: T) -> T;\n}\n"
+            "macro_rules! kernel {\n    ($t:ty) => {\n        impl<T: Copy> $crate::Kernel<T> for $t {\n"
+            "            fn eval(&self, x: T) -> T { x }\n        }\n    };\n}\n"
+        ),
+        "web/store.ts": (
+            "export interface Store {\n  get(key: string): number;\n}\n"
+            "export interface Shape {\n  width: number;\n}\n"
+            "export class Memory implements Store {\n  get(key: string) { return 0; }\n}\n"
+        ),
+    }
+    assert changes_listed(repo, monkeypatch, capsys, start, change)["single-implementation"] == {
+        "- src/solve.rs:1  Solver: 1",
+        "- src/solve.rs:7  Kernel: 1",
+        "- web/store.ts:1  Store: 1",
+    }
+
+
+def test_a_new_function_that_only_passes_its_parameters_on_is_a_question(repo, monkeypatch, capsys):
+    start = {"src/lib.rs": "fn solve(a: &[f64], b: &mut [f64]) {\n    b[0] = a[0];\n}\n"}
+    change = {
+        "src/lib.rs": start["src/lib.rs"] + (
+            "pub fn lower(a: &[f64], b: &mut [f64]) {\n    solve(a, b);\n}\n"
+            "fn swapped(a: &[f64], b: &[f64]) -> f64 {\n    dot(b, a)\n}\n"
+            "fn rows(n: usize) -> Rows {\n    Rows(n)\n}\n"
+            "impl Display for Lu {\n    fn fmt(&self, f: &mut Formatter) -> Result {\n        show(f)\n    }\n}\n"
+            "pub fn apply(x: &mut [f64]) {\n    lower(&A, x);\n    swapped(x, x);\n    rows(2);\n}\n"
+        ),
+    }
+    assert changes_listed(repo, monkeypatch, capsys, start, change)["pass-through"] == {"- src/lib.rs:4  lower: 1"}
+
+
+def test_a_new_default_that_no_caller_overrides_is_a_question(repo, monkeypatch, capsys):
+    start = {"negentropy.toml": "public = [\"src/api/**\"]\n"}
+    change = {
+        "src/solve.py": (
+            "from dataclasses import dataclass, replace\n\n\n"
+            "def solve(a, tol=1e-6, *, steps=10):\n    return a\n\n\n"
+            "class Solver:\n    def __init__(self, n, rate=0.5):\n        self.n = n\n\n"
+            "    @classmethod\n    def make(cls, n):\n        return cls(n, rate=0.1)\n\n"
+            "    def __repr__(self, fmt=None):\n        return ''\n\n\n"
+            "@dataclass\nclass Options:\n    tol: float = 1e-6\n    size: int = 3\n\n\n"
+            "def run(x):\n    solve(x, 1e-8)\n    return replace(Options(), tol=1e-9)\n"
+        ),
+        "src/api/entry.py": "def entry(x, scale=1.0):\n    return x\n",
+    }
+    assert changes_listed(repo, monkeypatch, capsys, start, change)["unused-default"] == {
+        "- src/solve.py:4  solve.steps: 0",
+        "- src/solve.py:21  Options.size: 0",
+    }
+
+
+def test_a_new_abstraction_with_a_second_use_is_not_listed(repo, monkeypatch, capsys):
+    change = {
+        "src/lib.rs": (
+            "pub trait Solver {\n    fn solve(&self);\n}\n"
+            "impl Solver for Lu {\n    fn solve(&self) {}\n}\n"
+            "impl Solver for Qr {\n    fn solve(&self) {}\n}\n"
+            "fn lower(a: &[f64], b: &mut [f64]) {\n    solve(a, b)\n}\n"
+            "pub fn apply(x: &mut [f64]) {\n    lower(&A, x);\n    println!(\"{:?}\", lower(&B, x));\n}\n"
+        ),
+        "src/run.py": "def run(x, scale=1.0):\n    return x\n\n\ndef main():\n    run(1, 2.0)\n",
+    }
+    listed = changes_listed(repo, monkeypatch, capsys, {"negentropy.toml": "public = []\n"}, change)
+    assert not {"single-implementation", "pass-through", "unused-default"} & listed.keys()
+
+
+def test_a_use_in_test_code_is_no_second_use(repo, monkeypatch, capsys):
+    change = {
+        "src/lib.rs": (
+            "pub trait Solver {\n    fn solve(&self);\n}\n"
+            "impl Solver for Lu {\n    fn solve(&self) {}\n}\n"
+            "fn lower(a: &[f64], b: &mut [f64]) {\n    solve(a, b)\n}\n"
+            "pub fn apply(x: &mut [f64]) {\n    lower(&A, x);\n}\n"
+            "#[cfg(test)]\nmod tests {\n    #[test]\n    fn lowers() {\n        super::lower(&A, &mut X);\n    }\n}\n"
+        ),
+        "tests/mock.rs": "impl Solver for Mock {\n    fn solve(&self) {}\n}\n",
+        "src/run.py": "def run(x, scale=1.0):\n    return x\n\n\ndef main():\n    run(1)\n",
+        "tests/test_run.py": "def test_scale():\n    assert run(1, scale=2.0) == 1\n",
+    }
+    listed = changes_listed(repo, monkeypatch, capsys, {"negentropy.toml": "public = []\n"}, change)
+    assert listed["single-implementation"] == {"- src/lib.rs:1  Solver: 1"}
+    assert listed["pass-through"] == {"- src/lib.rs:7  lower: 1"}
+    assert listed["unused-default"] == {"- src/run.py:1  run.scale: 0"}

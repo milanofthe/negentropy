@@ -107,9 +107,23 @@ the first import of a dependency in a crate or package, and new or wider excepti
 negentropy.toml, such as a higher budget. The command never fails. Its list is for the review of a pull request,
 where each of these changes needs a reason.
 
+`negentropy changes` also asks about abstractions that are new since the revision and have at most
+one use outside of test code, because such an abstraction adds indirection that no second use needs.
+It lists a Rust trait with at most one `impl ... for`, where an impl inside a `macro_rules` body
+counts as well, and a TypeScript interface with methods that at most one class implements. It lists
+a Rust function that only passes its parameters in the same order to another function and has at
+most one caller, unless it is a method of a trait impl, an FFI function, a constructor of a tuple
+struct or a variant, or a public function that delegates to a field. It also lists a Python
+parameter with a default that no call overrides by keyword or by position. The parameters of a
+class are those of its `__init__` or the fields of a dataclass, a call of `cls` or `type(self)`
+calls the enclosing class, and a keyword of `dataclasses.replace` counts for every class. Python
+code under `public` is left out because its callers are outside the repository, and without the
+key `public` the whole codebase counts as public. For each of these abstractions the author of the
+change names its second use or inlines it.
+
 negentropy runs in two places. It installs no hooks and never runs by itself.
 
-- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.17.0` after a checkout with
+- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.18.0` after a checkout with
   `fetch-depth: 0`. The step writes the report and the list of `negentropy changes` to the summary of
   the run.
 - By hand in a checkout, `negentropy check` reports the whole codebase. `negentropy check --against
