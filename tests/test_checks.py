@@ -1190,3 +1190,14 @@ def test_a_use_in_test_code_is_no_second_use(repo, monkeypatch, capsys):
     assert listed["single-implementation"] == {"- src/lib.rs:1  Solver: 1"}
     assert listed["pass-through"] == {"- src/lib.rs:7  lower: 1"}
     assert listed["unused-default"] == {"- src/run.py:1  run.scale: 0"}
+
+
+def test_changes_read_the_revision_with_the_current_configuration(repo, monkeypatch, capsys):
+    retired = '[[reported]]\ncheck = "retired"\nmatch = \'useEffect\'\nreason = "A check of an older release."\n'
+    write(repo, {"negentropy.toml": retired, "src/app.ts": "export const x = 1;\n"})
+    git(repo, "add", "-A")
+    git(repo, "commit", "-q", "-m", "Start")
+    monkeypatch.chdir(repo)
+    write(repo, {"negentropy.toml": ""})
+    assert main(["changes", "HEAD"]) == 0
+    assert capsys.readouterr().out == "negentropy: no changes since HEAD that the owner needs to review\n"

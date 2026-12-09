@@ -80,11 +80,12 @@ class Change:
 
 
 class Side:
-    def __init__(self, root: Path, changes: tuple[Change, ...], files: list[str] | None = None, uses: bool = True):
+    def __init__(self, root: Path, changes: tuple[Change, ...], files: list[str] | None = None, current: Config | None = None):
         self.config = Config.load(root)
-        book = Rulebook.load(root, self.config)
-        rules = tuple(Rule(change.name, change.message, selectors=change.selectors + (change.uses if uses else ())) for change in changes)
-        self.engine = Engine(Codebase(root, self.config, files), replace(book, rules=rules))
+        settings = current or self.config
+        book = Rulebook.load(root, settings)
+        rules = tuple(Rule(change.name, change.message, selectors=change.selectors + (() if current else change.uses)) for change in changes)
+        self.engine = Engine(Codebase(root, settings, files), replace(book, rules=rules))
         self.changes = {change.name: change for change in changes}
         self.selected: dict[str, list[Match]] = {}
 
@@ -300,7 +301,8 @@ def report(root: Path, revision: str) -> str:
     base = git(root, "merge-base", revision, "HEAD").strip()
     with tempfile.TemporaryDirectory() as directory:
         files = export(root, base, Path(directory))
-        before, now = Side(Path(directory), changes, files, uses=False), Side(root, changes)
+        now = Side(root, changes)
+        before = Side(Path(directory), changes, files, current=now.config)
         sections = [(change, COMPARISONS[change.compare](change, before, now)) for change in changes]
     sections = [(change, listed) for change, listed in sections if listed]
     if not sections:
