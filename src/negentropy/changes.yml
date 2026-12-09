@@ -94,6 +94,198 @@ changes:
         rule:
           kind: function_definition
 
+  - name: single-implementation
+    compare: uses
+    most: 1
+    named: '\b(?:trait|interface)\s+(\w+)'
+    used: '\bimpl\b[^{;]*?\b(\w+)\s*(?:<[^{;]*?>)?\s+for\b|^(\w+)$'
+    message: >-
+      These traits and interfaces are new since the revision and have at most one implementation
+      outside of test code. The number after each name counts its implementations. An abstraction with
+      one implementation adds a layer that no second type uses. Which second implementation does each of
+      them serve? Name it, or remove the trait or interface and use the one type directly.
+    select:
+      - language: rust
+        not_in: [test, case]
+        rule:
+          kind: trait_item
+      - language: [typescript, tsx]
+        not_in: [test]
+        rule:
+          kind: interface_declaration
+          has:
+            stopBy: end
+            kind: method_signature
+    select_uses:
+      - language: rust
+        not_in: [test, case]
+        rule:
+          any:
+            - kind: impl_item
+              has:
+                field: trait
+                regex: '\w'
+            - kind: macro_definition
+      - language: [typescript, tsx]
+        not_in: [test]
+        rule:
+          kind: type_identifier
+          inside:
+            stopBy: end
+            kind: implements_clause
+          not:
+            inside:
+              stopBy: end
+              kind: type_arguments
+
+  - name: pass-through
+    compare: uses
+    most: 1
+    named: '\bfn\s+(\w+)'
+    used: '(\w+)\s*(?:::\s*<[^()]*>)?\s*$'
+    message: >-
+      These functions are new since the revision, only pass their parameters in the same order to
+      another function and have at most one caller outside of test code. The number after each name
+      counts its callers. Which second caller does each of them serve, or which policy does its name
+      state? Name it, or call the other function directly.
+    select:
+      - language: rust
+        not_in: [test, case]
+        matches: >-
+          (?x) \bfn\s+\w+\s*(?:<[^()]*>)?\s*\(
+          \s*(?:&\s*(?:'\w+\s+)?(?:mut\s+)?self\s*,|(?:mut\s+)?self\s*(?::[^,()]*)?,)?
+          \s*(?:mut\s+)?(\w+)\s*:(?!:)
+          (?:(?:[^:]|::)*?,\s*(?:mut\s+)?(\w+)\s*:(?!:))?
+          (?:(?:[^:]|::)*?,\s*(?:mut\s+)?(\w+)\s*:(?!:))?
+          (?:(?:[^:]|::)*?,\s*(?:mut\s+)?(\w+)\s*:(?!:))?
+          (?:[^:]|::)*?\) [^{]*\{\s*(?:return\s+)?[^;{}]*?\(\s*
+          [&*]?\s*(?:mut\s+)?\1\s*
+          (?(2),\s*[&*]?\s*(?:mut\s+)?\2\s*)
+          (?(3),\s*[&*]?\s*(?:mut\s+)?\3\s*)
+          (?(4),\s*[&*]?\s*(?:mut\s+)?\4\s*)
+          ,?\s*\)\s*;?\s*\}\s*\Z
+        rule:
+          kind: function_item
+          has:
+            field: body
+            not:
+              has:
+                nthChild: 2
+          not:
+            any:
+              - inside:
+                  stopBy: end
+                  kind: impl_item
+                  any:
+                    - has:
+                        field: trait
+                        regex: '\w'
+                    - follows:
+                        stopBy:
+                          not:
+                            kind: attribute_item
+                        kind: attribute_item
+                        regex: '\bpymethods\b'
+              - follows:
+                  stopBy:
+                    not:
+                      kind: attribute_item
+                  kind: attribute_item
+                  regex: '\b(pyfunction|no_mangle)\b'
+              - has:
+                  kind: function_modifiers
+                  regex: '\bextern\b'
+              - all:
+                  - has:
+                      kind: visibility_modifier
+                      regex: '^pub$'
+                  - has:
+                      field: body
+                      has:
+                        stopBy: end
+                        kind: call_expression
+                        has:
+                          field: function
+                          regex: '^self\.\w+\.'
+              - has:
+                  field: body
+                  has:
+                    stopBy: end
+                    kind: call_expression
+                    has:
+                      field: function
+                      any:
+                        - regex: '(^|::)[A-Z]\w*$'
+                        - has:
+                            stopBy: end
+                            kind: call_expression
+    select_uses:
+      - language: rust
+        not_in: [test, case]
+        rule:
+          any:
+            - kind: identifier
+            - kind: scoped_identifier
+            - kind: field_expression
+            - kind: generic_function
+          inside:
+            kind: call_expression
+            field: function
+      - language: rust
+        not_in: [test, case]
+        rule:
+          kind: identifier
+          inside:
+            kind: token_tree
+          precedes:
+            kind: token_tree
+            regex: '^\('
+
+  - name: unused-default
+    compare: uses
+    most: 0
+    parameters: true
+    named: '\b(?:def|class)\s+(\w+)'
+    used: '^(?:dataclasses\.)?replace\s*\(()|^(?:class\s+)?(?:[\w.]*\.)?(\w+)\s*[(:]'
+    message: >-
+      These parameters with a default are new since the revision, and no call outside of test code
+      passes another value by keyword or by position. The parameters of a class are those of its
+      `__init__` or the fields of a dataclass. Which caller needs another value? Name it, or remove the
+      parameter and use the value inside the function.
+    select:
+      - language: python
+        not_in: [test, case, public]
+        rule:
+          kind: function_definition
+          not:
+            has:
+              field: name
+              regex: '^__\w+__$'
+      - language: python
+        not_in: [test, case, public]
+        rule:
+          kind: class_definition
+          any:
+            - has:
+                field: body
+                has:
+                  kind: function_definition
+                  has:
+                    field: name
+                    regex: '^__init__$'
+            - inside:
+                kind: decorated_definition
+                has:
+                  kind: decorator
+                  regex: '^@(dataclasses\.)?dataclass\b'
+    select_uses:
+      - language: python
+        not_in: [test, case]
+        rule:
+          any:
+            - kind: call
+            - kind: class_definition
+
   - name: suppression
     compare: more
     message: >-

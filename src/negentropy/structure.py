@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import re
 from collections import Counter, defaultdict
 from dataclasses import dataclass, replace
@@ -82,6 +83,46 @@ def closest(pairs: dict[tuple[int, int], float]) -> list[tuple[int, int, float]]
 def field_of(declaration: str) -> tuple[str, str] | None:
     found = FIELD.fullmatch(declaration.strip())
     return (found.group(1), "".join(found.group(2).split())) if found else None
+
+
+def parameters(definition: str) -> list[tuple[str, bool]]:
+    try:
+        node = ast.parse(definition).body[0]
+    except SyntaxError:
+        return []
+    if isinstance(node, ast.ClassDef):
+        init = next((item for item in node.body if isinstance(item, ast.FunctionDef) and item.name == "__init__"), None)
+        if init is None:
+            fields = [item for item in node.body if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name)]
+            return [(item.target.id, item.value is not None) for item in fields]
+        node = init
+    if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return []
+    signature = node.args
+    positional = signature.posonlyargs + signature.args
+    defaults = [False] * (len(positional) - len(signature.defaults)) + [True] * len(signature.defaults)
+    listed = [(argument.arg, default) for argument, default in zip(positional, defaults, strict=True)]
+    listed += [(argument.arg, default is not None) for argument, default in zip(signature.kwonlyargs, signature.kw_defaults, strict=True)]
+    return listed[1:] if listed and listed[0][0] in ("self", "cls") else listed
+
+
+def arguments(use: str) -> list[tuple[int, set[str], bool]]:
+    try:
+        node = ast.parse(use).body[0]
+    except SyntaxError:
+        return []
+    if isinstance(node, ast.ClassDef):
+        calls = [call for call in ast.walk(node) if isinstance(call, ast.Call) and ast.unparse(call.func) in ("cls", "type(self)")]
+    else:
+        calls = [node.value] if isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) else []
+    return [
+        (
+            sum(not isinstance(argument, ast.Starred) for argument in call.args),
+            {keyword.arg for keyword in call.keywords if keyword.arg},
+            any(isinstance(argument, ast.Starred) for argument in call.args) or any(keyword.arg is None for keyword in call.keywords),
+        )
+        for call in calls
+    ]
 
 
 def overlaps(sets: list[frozenset], least: float) -> dict[tuple[int, int], float]:
