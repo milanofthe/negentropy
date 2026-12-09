@@ -2,7 +2,8 @@ name: literal
 message: >-
   This number in library code is a tolerance or a threshold without a name. Define it as a named
   constant in the constants module, state there how the value was derived or measured, and use the
-  name here.
+  name here. A number in a list or an array of several numbers, such as a table of coefficients, is
+  not reported.
 cleanup: >-
   Group the numbers by their meaning before you name them, so that one tolerance gets one constant
   even if it appears in several places.
@@ -13,6 +14,11 @@ select:
   - language: rust
     rule:
       kind: float_literal
+      not: &table
+        inside:
+          stopBy: end
+          regex: '^\[\s*[-+]?\.?\d[\d_.]*([eE][-+]?\d+)?(_?f(32|64))?(\s*,\s*[-+]?\.?\d[\d_.]*([eE][-+]?\d+)?(_?f(32|64))?)+\s*,?\s*\]$'
   - language: python
     rule:
       kind: float
+      not: *table

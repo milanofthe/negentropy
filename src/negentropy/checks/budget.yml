@@ -11,5 +11,5 @@ message: >-
   budget to the count of its group, and commit negentropy.toml with the change.
 select:
   - line: '\S'
-    files: ["**/*.rs", "**/*.py", "**/*.js", "**/*.jsx", "**/*.ts", "**/*.tsx"]
+    files: ["**/*.rs", "**/*.py", "**/*.pyi", "**/*.js", "**/*.mjs", "**/*.cjs", "**/*.jsx", "**/*.ts", "**/*.tsx", "**/*.svelte"]
     not_in: [test, case, comment]

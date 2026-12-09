@@ -20,7 +20,7 @@ phases:
     checks: [duplicate, imports, budget]
   - name: restructure
     reason: These findings change signatures and error paths, which should be settled before the detailed work.
-    checks: [environment, unwrap, print]
+    checks: [environment, print]
   - name: name
     reason: Name the numbers once the code has its final form.
     checks: [literal, test-bound, pinned-value]
@@ -118,7 +118,7 @@ scopes:
             - kind: call
               has:
                 field: function
-                regex: '(^|\.)(approx|isclose|allclose|assert_allclose|assert_almost_equal|assert_array_almost_equal)$'
+                regex: '(^|\.)(assert\w*|approx|isclose|allclose)$'
   comment:
     select:
       - language: rust
@@ -134,8 +134,58 @@ scopes:
           kind: string
           inside:
             kind: expression_statement
+      - language: [html, css]
+        rule:
+          kind: comment
+  ui:
+    select:
+      - language: [javascript, typescript, tsx]
+        rule:
+          any:
+            - kind: string
+            - kind: template_string
+      - language: [javascript, tsx]
+        rule:
+          kind: jsx_text
+      - language: html
+        rule:
+          any:
+            - kind: element
+            - kind: text
+      - language: css
+        rule:
+          kind: string_value
+  example:
+    paths: ["**/examples/**"]
+  forwarder:
+    select:
+      - language: rust
+        rule:
+          kind: function_item
+          has:
+            field: body
+            kind: block
+            has:
+              nthChild: 1
+              any:
+                - kind: call_expression
+                - kind: field_expression
+                - kind: reference_expression
+                - kind: try_expression
+                - kind: identifier
+            not:
+              has:
+                nthChild: 2
   binary:
-    paths: ["**/main.rs", "**/bin/**", "**/build.rs", "**/cli.rs", "**/cli/**"]
+    paths:
+      - "**/main.rs"
+      - "**/bin/**"
+      - "**/build.rs"
+      - "**/cli.rs"
+      - "**/cli/**"
+      - "**/__main__.py"
+      - "**/cli.py"
+      - "**/scripts/**"
   manifest:
     paths: ["**/Cargo.toml", "**/pyproject.toml", "**/requirements*.txt", "**/package.json"]
   readme:
@@ -149,6 +199,9 @@ scopes:
       - "**/LICENSE.md"
       - "**/NOTICE.md"
       - "**/CHANGELOG.md"
+      - "**/CONTRIBUTING.md"
+      - "**/CODE_OF_CONDUCT.md"
+      - "**/SECURITY.md"
       - ".github/**"
       - ".claude/**"
   library:
@@ -156,7 +209,7 @@ scopes:
     default: ["**/src/**"]
   constants:
     config: constants
-    default: ["**/constants.rs", "**/constants/**", "**/constants.py"]
+    default: ["**/constants.rs", "**/constants/**", "**/*constants.py"]
   public:
     config: public
   derivation:

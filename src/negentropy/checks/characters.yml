@@ -3,8 +3,11 @@ subject: [codebase, commit, text]
 message: >-
   This line contains a character outside ASCII. Replace typographic characters such as dashes, curly
   quotes, arrows and non-breaking spaces with their ASCII form. If the project is written in a
-  language that needs other letters, list them under `characters` in negentropy.toml.
+  language that needs other letters, list them under `characters` in negentropy.toml. Text that a
+  user interface shows, such as a string in TypeScript or JavaScript or the markup and the style of a
+  Svelte component, is not reported.
 select:
   - line: '[^\t\x20-\x7e]'
+    not_in: [ui]
     allow: characters
     names: true

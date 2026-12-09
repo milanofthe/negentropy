@@ -11,3 +11,22 @@ select:
       regex: '^(println|eprintln|print|eprint|dbg)$'
       inside:
         kind: macro_invocation
+  - language: python
+    rule:
+      any:
+        - kind: identifier
+          regex: '^(print|breakpoint|pprint)$'
+        - kind: attribute
+          regex: '^pprint\.pprint$'
+      inside:
+        kind: call
+        field: function
+  - language: [javascript, typescript, tsx]
+    rule:
+      any:
+        - kind: member_expression
+          regex: '^console\.(log|debug|info|trace)$'
+          inside:
+            kind: call_expression
+            field: function
+        - kind: debugger_statement

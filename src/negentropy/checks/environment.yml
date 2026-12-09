@@ -3,7 +3,9 @@ message: >-
   This library code reads an environment variable. Callers cannot see such a switch, and tests do not
   set it. Pass the value as an option through the API, and read the environment only in the binary.
   If the variable is part of the interface of the library, keep the code and report the finding under
-  `reported` in negentropy.toml.
+  `reported` in negentropy.toml. A variable that the operating system defines, such as `HOME` or
+  `LOCALAPPDATA`, and a thread count such as `RAYON_NUM_THREADS` that a runtime library reads are not
+  reported.
 in: [library]
 not_in: [test, binary]
 select:
@@ -13,7 +15,30 @@ select:
       regex: '(^|::)env::(var|var_os|vars|vars_os)$'
       inside:
         kind: call_expression
+        not:
+          has:
+            field: arguments
+            regex: &conventional '^\(?\s*["''](HOME|USERPROFILE|APPDATA|LOCALAPPDATA|XDG_[A-Z_]+|TMPDIR|TEMP|TMP|PATH|[A-Z]+_NUM_THREADS)["'']'
   - language: python
     rule:
       kind: attribute
       regex: '^os\.(environ|getenv)$'
+      not:
+        any:
+          - inside:
+              kind: call
+              has:
+                field: arguments
+                regex: *conventional
+          - inside:
+              kind: subscript
+              has:
+                field: subscript
+                regex: *conventional
+          - inside:
+              kind: attribute
+              inside:
+                kind: call
+                has:
+                  field: arguments
+                  regex: *conventional

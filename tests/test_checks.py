@@ -11,6 +11,8 @@ from negentropy.rules import Rulebook
 
 EM_DASH = chr(0x2014)
 SHARP_S = chr(0xDF)
+TIMES = chr(0xD7)
+ELLIPSIS = chr(0x2026)
 
 COMMENTED = {
     "report.py": (
@@ -52,20 +54,20 @@ COMMENTED = {
 SOLVER = (
     "const TOL: f64 = 1e-9;\n"
     "fn lib(x: f64) -> f64 {\n"
-    "    let v: Option<f64> = None;\n"
+    "    let v = x * 0.5;\n"
     "    println!(\"x\");\n"
-    "    if x == 0.0 || x < 1e-12 { return v.unwrap(); }\n"
-    "    v.expect(\"set\") * 1e3 * 0.25\n"
+    "    if x == 0.0 || x < 1e-12 { return v; }\n"
+    "    v * 1e3 * 0.25\n"
     "}\n"
     "#[cfg(test)]\n"
     "mod tests {\n"
     "    #[test]\n"
     "    fn the_solution_matches_the_stored_one() {\n"
-    "        let expected = 0.482917345123;\n"
+    "        let start = 0.482917345123;\n"
     "        let load = 1e-9;\n"
-    "        assert!((super::lib(load) - expected).abs() < 1e-6);\n"
-    "        assert_eq!(super::lib(2.0), 2.0);\n"
-    "        println!(\"{}\", Some(1).unwrap());\n"
+    "        assert!((super::lib(load) - 0.7390851332151607).abs() < 1e-6);\n"
+    "        assert_eq!(super::lib(start), 2.0);\n"
+    "        println!(\"{load}\");\n"
     "    }\n"
     "}\n"
 )
@@ -127,27 +129,84 @@ def test_doc_comments_stay_only_where_the_repository_says_its_api_is(repo):
     }
 
 
+def test_the_header_of_a_typescript_file_is_no_item_doc_and_an_export_clause_exports(repo):
+    write(repo, {
+        "web/layout.ts": (
+            "/**\n * Layout of the graph.\n */\n"
+            "import { measure } from './measure';\n"
+            "/** Places the nodes. */\n"
+            "function place(nodes: Node[]) { return measure(nodes); }\n"
+            "/** Spaces the nodes. */\n"
+            "const space = (nodes: Node[]) => nodes;\n"
+            "/** Sorts the nodes. */\n"
+            "function sort(nodes: Node[]) { return nodes; }\n"
+            "export { place as layout, space };\n"
+        ),
+        "web/units.ts": "/** Units of the canvas. */\nconst SCALE = 2;\n",
+    })
+    assert found(repo) == {("web/layout.ts", 9, "doc-comment")}
+
+
 def test_a_markdown_file_fails_unless_it_is_a_readme_or_listed_content(repo):
     write(repo, {"PLAN.md": "plan\n", "docs/notes.md": "notes\n", "pkg/README.md": "readme\n", "site/page.md": "page\n",
-                 "negentropy.toml": 'markdown = ["site/**"]\n'})
+                 "CONTRIBUTING.md": "how\n", "negentropy.toml": 'markdown = ["site/**"]\n'})
     assert found(repo) == {("PLAN.md", 1, "markdown"), ("docs/notes.md", 1, "markdown")}
 
 
-def test_a_character_outside_ascii_fails_unless_the_project_lists_it(repo):
+def test_a_character_outside_ascii_fails_unless_the_project_lists_it_or_a_user_interface_shows_it(repo):
     write(repo, {"text.txt": f"a dash {EM_DASH} here\nGru{SHARP_S}\n", "data/raw.txt": f"{EM_DASH}\n",
-                 "negentropy.toml": 'exempt = ["data/**"]\ncharacters = "\\u00df"\n'})
-    assert found(repo) == {("text.txt", 1, "characters")}
+                 "negentropy.toml": 'exempt = ["data/**"]\ncharacters = "\\u00df"\n',
+                 "web/format.ts": f"export const sweep = (n: number) => `${{n}} {TIMES} 2`;\nlet x{SHARP_S}{EM_DASH} = 1;\n",
+                 "web/Plot.svelte": (
+                     f"<script lang=\"ts\">\n  const busy = 'Loading{ELLIPSIS}';\n  let width = 1; /* {TIMES} */\n</script>\n"
+                     f"<p title=\"{TIMES}\">Drawing the plot{ELLIPSIS} {{busy ? '{TIMES}' : ''}}</p>\n"
+                     f"<button onclick={{() => (width += 1)}}>wider {{width}}{TIMES}</button>\n"
+                     f"<style>\n  p::after {{ content: '{TIMES}'; }}\n</style>\n"
+                 )})
+    assert {entry for entry in found(repo) if entry[2] == "characters"} == {
+        ("text.txt", 1, "characters"),
+        ("web/format.ts", 2, "characters"),
+        ("web/Plot.svelte", 3, "characters"),
+    }
 
 
-def test_a_tolerance_has_a_name_and_library_code_does_not_panic_or_print(repo):
+def test_a_tolerance_has_a_name_and_library_code_does_not_print(repo):
     write(repo, {"src/lib.rs": SOLVER, "src/constants.rs": "pub const TOL: f64 = 1e-9;\n",
-                 "src/main.rs": "fn main() { println!(\"x\"); }\n", "scripts/deck.py": "WIDTH = 10e-6\n"})
+                 "src/main.rs": "fn main() { println!(\"x\"); }\n", "scripts/deck.py": "WIDTH = 10e-6\n",
+                 "src/cache_tests.rs": "fn check() { println!(\"x\"); }\n"})
     assert {entry for entry in found(repo) if entry[1] <= 7} == {
         ("src/lib.rs", 1, "literal"),
         ("src/lib.rs", 4, "print"),
         ("src/lib.rs", 5, "literal"),
-        ("src/lib.rs", 5, "unwrap"),
-        ("src/lib.rs", 6, "unwrap"),
+    }
+
+
+def test_a_table_of_coefficients_and_a_constants_module_need_no_name(repo):
+    write(repo, {
+        "src/pkg/_constants.py": "TOLERANCE = 1e-8\n",
+        "src/pkg/series.py": "P = [-2.718281828459045e-11, 0.125, 3.141592653589793e-11]\nSMALL = [x, 1e-12]\n",
+        "src/series.rs": "const Q: [f64; 3] = [\n    1.0e-3,\n    -2.5e-4,\n    3.0,\n];\nfn tiny(x: f64) -> bool { x < 1e-12 }\n",
+    })
+    assert found(repo) == {("src/pkg/series.py", 2, "literal"), ("src/series.rs", 6, "literal")}
+
+
+def test_library_code_in_python_and_typescript_does_not_print(repo):
+    write(repo, {
+        "src/pkg/solve.py": "import pprint\n\n\ndef solve(x):\n    print(x)\n    pprint.pprint(x)\n    breakpoint()\n    return x\n",
+        "src/pkg/cli.py": "def main():\n    print(1)\n",
+        "src/pkg/__main__.py": "print(1)\n",
+        "src/pkg/test_solve.py": "def test_solve():\n    print(1)\n",
+        "src/lib/store.ts": "export function save(x: number) {\n  console.log(x);\n  console.error(x);\n  debugger;\n}\n",
+        "src/lib/Panel.svelte": "<script lang=\"ts\">\n  console.debug('open');\n</script>\n<p>panel</p>\n",
+        "web/tools/dump.ts": "console.log(1);\n",
+    })
+    assert found(repo) == {
+        ("src/pkg/solve.py", 5, "print"),
+        ("src/pkg/solve.py", 6, "print"),
+        ("src/pkg/solve.py", 7, "print"),
+        ("src/lib/store.ts", 2, "print"),
+        ("src/lib/store.ts", 4, "print"),
+        ("src/lib/Panel.svelte", 2, "print"),
     }
 
 
@@ -156,13 +215,27 @@ def test_a_test_that_pins_what_the_code_does_fails(repo):
     write(repo, {"src/lib.rs": SOLVER, "tests/test_solver.py": PYTHON_TEST, "tests/snap.rs": snapshot_call,
                  "Cargo.toml": "[dev-dependencies]\ninsta = \"1\"\n"})
     assert {entry for entry in found(repo) if entry[0] != "src/lib.rs" or entry[1] > 7} == {
-        ("src/lib.rs", 12, "pinned-value"),
+        ("src/lib.rs", 14, "pinned-value"),
         ("src/lib.rs", 14, "test-bound"),
         ("tests/test_solver.py", 3, "pinned-value"),
         ("tests/test_solver.py", 3, "test-bound"),
         ("tests/snap.rs", 1, "snapshot"),
         ("Cargo.toml", 2, "snapshot"),
     }
+
+
+def test_a_pinned_value_is_a_number_in_an_assertion_and_not_input_data(repo):
+    write(repo, {
+        "examples/orbit.py": "positions = [0.38709821222, 0.72333167701, 1.00000101778]\nsimulate(positions)\n",
+        "tests/test_root.py": (
+            "import unittest\n"
+            "class TestRoot(unittest.TestCase):\n"
+            "    def test_fixed_point(self):\n"
+            "        start = 0.73908513321516\n"
+            "        self.assertAlmostEqual(cosine_root(start), 0.7390851332151607)\n"
+        ),
+    })
+    assert found(repo) == {("tests/test_root.py", 5, "pinned-value")}
 
 
 def test_a_check_the_repository_turned_off_reports_nothing(repo):
@@ -179,7 +252,8 @@ def test_a_commit_message_is_one_line_and_names_no_tool_as_author(repo):
     assert named("Name the tolerances of the eigenvalue tests") == []
     assert named("Revert \"x\"\n\nThis reverts commit 0123abc.") == []
     assert named("Fix overflow\n\nThe dialog was too tall.") == ["commit-message"]
-    assert named("Fix overflow\n\nCo-Authored-By: Claude <noreply@anthropic.com>") == ["commit-message", "attribution"]
+    assert named("Fix overflow\n\nCo-Authored-By: Claude <noreply@anthropic.com>") == ["attribution"]
+    assert named("Fix overflow\n\nCo-authored-by: Ada <ada@example.org>\nSigned-off-by: Ada <ada@example.org>") == []
 
     write(repo, {"a.txt": "a\n"})
     git(repo, "add", "-A")
@@ -202,6 +276,7 @@ def test_a_text_gives_software_no_will_and_puts_no_colon_in_place_of_a_verb(repo
     kept = (
         "The step is halved when the error exceeds the tolerance.\nDead code kept for later.\n"
         "| step: halved |\n```\nresult: slower\n```\n    result: slower\n## Result: slower\n"
+        "Tools like ruff report the same line.\n"
         'The message cites "the solver decides" and `kept: the statistics`.\n'
     )
     assert checked(kept) == set()
@@ -249,8 +324,15 @@ SWITCHES = (
 
 
 def test_library_code_reads_no_environment_and_keeps_no_dead_code(repo):
+    conventions = (
+        "fn cache() -> Option<std::ffi::OsString> {\n"
+        "    std::env::var_os(\"LOCALAPPDATA\").or_else(|| std::env::var_os(\"HOME\"))\n"
+        "}\n"
+        "fn threads() -> bool { std::env::var(\"RAYON_NUM_THREADS\").is_ok() }\n"
+    )
+    settings = "import os\nMODE = os.environ.get(\"MODE\")\nHOME = os.environ[\"HOME\"]\nTHREADS = os.getenv('OMP_NUM_THREADS')\n"
     write(repo, {"src/lib.rs": SWITCHES, "src/main.rs": "fn main() { let _ = std::env::var(\"X\"); }\n",
-                 "src/settings.py": "import os\nMODE = os.environ.get(\"MODE\")\n"})
+                 "src/settings.py": settings, "src/paths.rs": conventions})
     assert found(repo) == {
         ("src/lib.rs", 1, "dead-code"),
         ("src/lib.rs", 3, "dead-code"),
@@ -378,23 +460,6 @@ def test_a_doc_comment_inside_a_private_enum_or_a_thread_local_is_internal(repo)
     assert found(repo) == {("src/lib.rs", 2, "doc-comment"), ("src/lib.rs", 10, "doc-comment")}
 
 
-def test_a_poisoned_lock_may_panic_and_a_test_file_beside_the_code_is_a_test(repo):
-    write(repo, {
-        "src/cache.rs": (
-            "fn held(cache: &std::sync::Mutex<Vec<u8>>, table: &std::sync::RwLock<Vec<u8>>) -> usize {\n"
-            "    let stored = cache.lock().unwrap().len();\n"
-            "    let read = table\n"
-            "        .read()\n"
-            "        .unwrap()\n"
-            "        .len();\n"
-            "    stored + read + table.write().expect(\"not poisoned\").pop().unwrap() as usize\n"
-            "}\n"
-        ),
-        "src/cache_tests.rs": "fn check() { assert_eq!(Some(1).unwrap(), 1); }\n",
-    })
-    assert found(repo) == {("src/cache.rs", 7, "unwrap")}
-
-
 def test_a_safety_comment_stays_only_directly_before_unsafe_code(repo):
     write(repo, {"src/bytes.rs": (
         "fn read(p: *const u8) -> u8 {\n"
@@ -454,36 +519,6 @@ def test_a_constant_keeps_the_doc_that_states_where_its_value_comes_from(repo):
     assert found(repo) == {("src/tape.rs", 1, "doc-comment")}
 
 
-def test_a_panic_on_a_missing_value_is_an_unwrap_in_another_form(repo):
-    write(repo, {"src/lib.rs": (
-        "enum Shape { Round, Square }\n"
-        "fn first(values: &[u8], found: Option<u8>, parsed: Result<u8, String>, shape: Shape) -> u8 {\n"
-        "    let a = match found {\n"
-        "        Some(value) => value,\n"
-        "        None => unreachable!(\"every item is mapped\"),\n"
-        "    };\n"
-        "    let b = match parsed {\n"
-        "        Ok(value) => value,\n"
-        "        Err(error) => panic!(\"invalid: {error}\"),\n"
-        "    };\n"
-        "    let c = values.first().copied().unwrap_or_else(|| unreachable!(\"not empty\"));\n"
-        "    let d = match shape {\n"
-        "        Shape::Round => 1,\n"
-        "        Shape::Square => unreachable!(\"squares are lowered before\"),\n"
-        "    };\n"
-        "    let Some(e) = found else { unreachable!() };\n"
-        "    assert!(a > 0);\n"
-        "    a + b + c + d + e\n"
-        "}\n"
-    )})
-    assert found(repo) == {
-        ("src/lib.rs", 5, "unwrap"),
-        ("src/lib.rs", 9, "unwrap"),
-        ("src/lib.rs", 11, "unwrap"),
-        ("src/lib.rs", 16, "unwrap"),
-    }
-
-
 def test_a_name_that_is_a_sentence_fails_unless_it_names_a_test(repo):
     write(repo, {
         "src/solve.rs": (
@@ -501,6 +536,8 @@ def test_a_name_that_is_a_sentence_fails_unless_it_names_a_test(repo):
             "def test_the_solution_matches_the_reference_on_every_pool_width():\n"
             "    regions_that_decide_half_of_the_tape_and_more = 1\n"
             "    return regions_that_decide_half_of_the_tape_and_more\n"
+            "class TestTheSolutionOnEveryPoolWidthAndOrder(unittest.TestCase):\n"
+            "    pass\n"
         ),
     })
     assert found(repo) == {
@@ -569,7 +606,7 @@ def test_a_thin_forwarder_is_no_duplicate_and_a_gated_test_module_is_test_code(r
         "#[cfg(all(test, feature = \"matgen\"))]\n"
         "mod generated {\n"
         "    #[test]\n"
-        "    fn the_factor_solves() { assert!((Some(1.0f64).unwrap() - 1.0).abs() < 1e-13); }\n"
+        "    fn the_factor_solves() { assert!((one() - 1.0).abs() < 1e-13); }\n"
         "}\n"
     )})
     assert found(repo) == {
@@ -710,27 +747,6 @@ def test_a_constants_module_keeps_the_derivation_of_its_values_outside_the_publi
     }
 
 
-def test_a_method_of_its_own_named_expect_whose_result_is_passed_on_is_no_unwrap(repo):
-    write(repo, {"src/parser.rs": (
-        "impl Parser {\n"
-        "    fn group(&mut self) -> PResult<Expr> {\n"
-        "        self.expect(Tok::LParen)?;\n"
-        "        let inner = self.expr()?;\n"
-        "        self.expect(Tok::RParen)?;\n"
-        "        let line = self.lines.next().unwrap()?;\n"
-        "        let name = self.names.pop().expect(\"a name is pushed before\")?;\n"
-        "        self.expect(Tok::Comma);\n"
-        "        Ok(inner)\n"
-        "    }\n"
-        "}\n"
-    )})
-    assert found(repo) == {
-        ("src/parser.rs", 6, "unwrap"),
-        ("src/parser.rs", 7, "unwrap"),
-        ("src/parser.rs", 8, "unwrap"),
-    }
-
-
 def test_ast_grep_is_found_where_python_has_no_user_scripts_directory(monkeypatch):
     import sysconfig
 
@@ -853,6 +869,104 @@ def test_a_stretch_of_code_copied_into_another_function_is_a_duplicate(repo, mon
     assert capsys.readouterr().out.endswith(
         "\n- [ ] src/refine.rs:6  duplicate: The refinement is merged with the factorization in the next release.\n"
     )
+
+
+LAYOUT_PY = (
+    "def total_width(items, gap):\n"
+    "    total = 0\n"
+    "    for item in items:\n"
+    "        if item.visible and item.width > 0:\n"
+    "            total += item.width + item.margin * 2 + gap\n"
+    "    return total\n"
+)
+LAYOUT = (
+    "export function totalWidth(items: Item[], gap: number): number {\n"
+    "  let sum = 0;\n"
+    "  for (const item of items) {\n"
+    "    if (item.visible && item.width > 0) {\n"
+    "      sum += item.width + item.margin * 2 + gap;\n"
+    "    }\n"
+    "  }\n"
+    "  return sum;\n"
+    "}\n"
+    "export interface Item {\n  id: string;\n  width: number;\n  margin?: number;\n  visible: boolean;\n}\n"
+)
+PANEL = (
+    "<script lang=\"ts\">\n"
+    "  type Block = { id: string; width: number; margin: number; visible: boolean };\n"
+    "  const spanOf = (blocks: Block[], spacing: number): number => {\n"
+    "    let total = 0;\n"
+    "    for (const block of blocks) {\n"
+    "      if (block.visible && block.width > 0) {\n"
+    "        total += block.width + block.margin * 2 + spacing;\n"
+    "      }\n"
+    "    }\n"
+    "    return total;\n"
+    "  };\n"
+    "  class Row {\n"
+    "    widthOf(items: Item[], gap: number): number {\n"
+    "      let sum = 0;\n"
+    "      for (const item of items) {\n"
+    "        if (item.visible && item.width > 0) {\n"
+    "          sum += item.width + item.margin * 2 + gap;\n"
+    "        }\n"
+    "      }\n"
+    "      return sum;\n"
+    "    }\n"
+    "  }\n"
+    "</script>\n"
+)
+
+
+def test_a_function_or_a_data_type_copied_in_typescript_or_svelte_is_a_duplicate(repo):
+    write(repo, {"web/layout.ts": LAYOUT, "web/Panel.svelte": PANEL})
+    findings = [(f.path, f.line, f.detail) for f in engine.findings(Codebase(repo)) if f.check == "duplicate"]
+    assert findings == [
+        ("web/layout.ts", 1, "identical to web/Panel.svelte:13"),
+        ("web/layout.ts", 10, "identical to web/Panel.svelte:2"),
+    ]
+
+
+ACCESSORS = "impl<T: Real> Source<T> for Grid<T> {\n" + "".join(
+    f"    fn {name}(&self) -> &crate::mesh::store::{kind}<T> {{\n        &self.parts.{name}\n    }}\n"
+    for name, kind in [("cells", "Cells"), ("faces", "Faces"), ("nodes", "Nodes"), ("edges", "Edges")]
+) + "}\n"
+
+
+def test_a_docstring_an_example_a_run_of_forwarders_or_the_seam_of_two_functions_is_no_duplicate(repo):
+    docstring = (
+        '"""Grows or shrinks the step from the local error estimate of the embedded pair.\n\n'
+        '    The method follows "Solving Ordinary Differential Equations I, Nonstiff Problems, chapter two",\n'
+        '    "Automatic step size control for Runge Kutta pairs of order four and five, with dense output",\n'
+        '    "Stiff and differential algebraic problems, step size control of implicit methods" and\n'
+        '    "A practical guide to the error estimate, the safety factor and the bounds of the factor",\n'
+        '    "Event location, dense output and the interpolation of the solution between two steps".\n    """'
+    )
+    tail = "".join(f"    total = total * {k} + values[{k}] - offsets[{k}];\n" for k in range(3)) + "    total\n}\n"
+    head = "".join(f"    let part{k} = values[{k}] * scale + offsets[{k}];\n" for k in range(3))
+
+    def seam(first, start, second, result):
+        return (
+            f"fn {first}(values: &[f64], offsets: &[f64]) -> f64 {{\n    let mut total = {start};\n" + tail
+            + f"fn {second}(values: &[f64], offsets: &[f64], scale: f64) -> f64 {{\n" + head + f"    {result}\n}}\n"
+        )
+    write(repo, {
+        "tool/grow.py": f"def grow(h, error):\n    {docstring}\n    return h * min(2.0, error ** -0.2)\n",
+        "tool/shrink.py": f"def shrink(h, error, order):\n    {docstring}\n    return h * max(0.1, 0.9 * error ** (-1 / order))\n",
+        "src/first.rs": seam(
+            "sum", "0.0;\n    for v in values.iter() {\n        if *v > 0.0 {\n            total += v.sqrt();\n        }\n    }",
+            "lift", "let peak = part0.max(part1);\n    peak + part2 * scale - scale.ln()",
+        ),
+        "src/second.rs": seam(
+            "fold", "values.len() as f64;\n    while total > 1.0 {\n        total = total / 2.0 - offsets.len() as f64;\n    }",
+            "shift", "if part2 < 0.0 {\n        return part0;\n    }\n    part2 / (part0 + part1).abs()",
+        ),
+        "src/coarse.rs": ACCESSORS.replace("Grid", "Coarse") + "fn rank(d: &[f64]) -> usize {\n    let small = d[0].abs();\n    d.iter().filter(|x| x.abs() > small).count()\n}\n",
+        "src/fine.rs": ACCESSORS.replace("Grid", "Fine") + "fn blocks(n: usize) -> Vec<usize> {\n    let step = n / 4 + 1;\n    (0..n).step_by(step).collect()\n}\n",
+        "examples/one.py": LAYOUT_PY,
+        "examples/two.py": LAYOUT_PY,
+    })
+    assert [f for f in engine.findings(Codebase(repo)) if f.check == "duplicate"] == []
 
 
 FACTORS = "/// The factors.\nstruct Factors {\n    m: usize,\n    n: usize,\n    k: usize,\n    u: Vec<C>,\n    v: Vec<C>,\n}\n"
