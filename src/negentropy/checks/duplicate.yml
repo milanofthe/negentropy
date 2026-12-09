@@ -8,43 +8,32 @@ similar: 0.9
 similar_tokens: 80
 similar_not_in: [case]
 fields: 3
+not_in: [example]
 message: >-
   This code repeats the code at the place that the finding names. Either this function is identical
   to another function except for the names of its variables, or this function or this stretch of
   code has at least 80 tokens of which at least 90 percent agree with the other place, also where
   the names and the line breaks differ. Keep one of the two and call it from both places. If the two
   copies need to differ, turn the difference into a parameter, a generic type or a closure, and keep
-  the shared logic in one function. Code in a test function is reported only if the whole function is
-  identical to another one, because the tests of several cases may repeat their steps. Search the
-  codebase for an existing function before you write a new helper. A function whose body is one
-  call, one field or one reference is not reported, because a thin forwarder repeats no logic. Do
-  not move the copies into a macro, because the copies then still exist and no check reads them.
-  A struct with named fields or a class with annotated fields is reported if it has at least three
-  fields and at least 90 percent of them agree in name and type with the fields of another one. The
-  names of the fields identify the concept, so the two types hold the same data. Keep one type and
-  use it in both places. If one of them adds fields or an invariant, build it from the other one.
+  the shared logic in one function. Code in a test function is reported only if the whole function
+  is identical to another one, because the tests of several cases may repeat their steps. Code in
+  examples is not reported, because each example is read on its own. Search the codebase for an
+  existing function before you write a new helper. A function whose body is one call, one field or
+  one reference is not reported, because a thin forwarder repeats no logic. Do not move the copies
+  into a macro, because the copies then still exist and no check reads them. A struct with named
+  fields, a class with annotated fields, an interface or an object type is reported if it has at
+  least three fields and at least 90 percent of them agree in name and type with the fields of
+  another one. The names of the fields identify the concept, so the two types hold the same data.
+  Keep one type and use it in both places. If one of them adds fields or an invariant, build it from
+  the other one.
 select:
   - language: rust
+    not_in: [forwarder]
     rule:
       kind: function_item
       has:
         field: body
         kind: block
-      not:
-        has:
-          field: body
-          kind: block
-          has:
-            nthChild: 1
-            any:
-              - kind: call_expression
-              - kind: field_expression
-              - kind: reference_expression
-              - kind: try_expression
-              - kind: identifier
-          not:
-            has:
-              nthChild: 2
   - language: python
     rule:
       kind: function_definition
@@ -52,6 +41,14 @@ select:
         has:
           field: body
           regex: '^\.\.\.$'
+  - language: [javascript, typescript, tsx]
+    rule:
+      any:
+        - kind: function_declaration
+        - kind: method_definition
+        - kind: arrow_function
+          inside:
+            kind: variable_declarator
 select_types:
   - language: rust
     rule:
@@ -62,6 +59,15 @@ select_types:
   - language: python
     rule:
       kind: class_definition
+  - language: [typescript, tsx]
+    rule:
+      any:
+        - kind: interface_declaration
+        - kind: class_declaration
+        - kind: type_alias_declaration
+          has:
+            field: value
+            kind: object_type
 select_fields:
   - language: rust
     rule:
@@ -82,3 +88,16 @@ select_fields:
           kind: block
           inside:
             kind: class_definition
+  - language: [typescript, tsx]
+    rule:
+      any:
+        - kind: property_signature
+          inside:
+            any:
+              - kind: interface_body
+              - kind: object_type
+                inside:
+                  kind: type_alias_declaration
+        - kind: public_field_definition
+          inside:
+            kind: class_body

@@ -4,8 +4,8 @@ message: >-
   what a thing is. It does not give the reason for the code and it does not list the conditions
   under which the code is valid. Shorten the name to what the thing is. If the part that you remove
   states a constraint, express it with a type, an assertion or a test. If it states a reason or a
-  measurement, record it as the comment check describes. The name of a test function is not
-  reported, because it states the contract that the test guards.
+  measurement, record it as the comment check describes. The name of a test function or a test class
+  is not reported, because it states the contract that the test guards.
 cleanup: >-
   Rename one item at a time and let the compiler or the tests find its uses.
 matches: '^\w{33,}$'
@@ -60,6 +60,8 @@ select:
             kind: function_definition
             field: name
         - kind: identifier
+          not:
+            regex: '^Test'
           inside:
             kind: class_definition
             field: name

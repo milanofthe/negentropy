@@ -23,6 +23,13 @@ def without(text: str, allowed: str) -> str:
     return text.translate({ord(char): None for char in allowed}) if allowed else text
 
 
+def column_of(text: str, allowed: str, shown: int) -> int:
+    if not allowed:
+        return shown
+    kept = [column for column, char in enumerate(text) if char not in allowed]
+    return kept[shown] if shown < len(kept) else len(text)
+
+
 Pair = tuple[Match, Match, str]
 
 
@@ -92,11 +99,11 @@ class Engine:
         index = bisect_right(starts, match.start) - 1
         return index >= 0 and match.start < ends[index]
 
-    def line(self, path: str, number: int, text: str) -> Match:
-        indent = len(text) - len(text.lstrip())
+    def line(self, path: str, number: int, text: str, column: int | None = None) -> Match:
+        column = len(text) - len(text.lstrip()) if column is None else column
         starts = self.codebase.starts(path)
-        start = starts[min(number, len(starts)) - 1] + len(text[:indent].encode("utf-8"))
-        return Match(path, (number,), text, start, start + len(text[indent:].encode("utf-8")))
+        start = starts[min(number, len(starts)) - 1] + len(text[:column].encode("utf-8"))
+        return Match(path, (number,), text, start, start + len(text[column:].encode("utf-8")))
 
     def raw(self, selector: Selector) -> Iterator[Match]:
         files = self.codebase.files
@@ -111,8 +118,9 @@ class Engine:
                     continue
                 for number, text in enumerate(lines, start=1):
                     shown = without(text, allowed)
-                    if selector.line.search(shown):
-                        yield replace(self.line(path, number, text), text=shown)
+                    hit = selector.line.search(shown)
+                    if hit:
+                        yield replace(self.line(path, number, text, column_of(text, allowed, hit.start())), text=shown)
 
     def selected(self, selector: Selector) -> Iterator[Match]:
         for match in self.raw(selector):
@@ -176,7 +184,8 @@ class Engine:
             detail = f"{relation} {original.path}:{original.lines[0]}"
             yield Finding(rule.name, match.path, match.lines[0], detail, self.reason(rule, match))
         if rule.similar:
-            yield from self.fragments(rule, sorted({match.path for match in found}), [match for match, _, _ in reported])
+            functions = [match for selector in rule.selectors for match in self.raw(selector)]
+            yield from self.fragments(rule, {match.path for match in found}, functions, [match for match, _, _ in reported])
 
     def data_types(self, rule: Rule) -> list[Pair]:
         types = sorted((match for selector in rule.types for match in self.found(rule, selector)), key=lambda match: (match.path, match.start))
@@ -198,19 +207,25 @@ class Engine:
             reported += similar(distinct, overlaps, rule.similar)
         return reported
 
-    def fragments(self, rule: Rule, paths: list[str], reported: list[Match]) -> Iterator[Finding]:
+    def fragments(self, rule: Rule, paths: set[str], functions: list[Match], reported: list[Match]) -> Iterator[Finding]:
         places: list[tuple[str, list[int]]] = []
         shapes: list[tuple[str, ...]] = []
-        for path in paths:
+        bounds: dict[str, set[int]] = defaultdict(set)
+        for function in functions:
+            bounds[function.path] |= {function.lines[0], function.lines[-1] + 1}
+        for path in sorted(paths):
             lines = self.codebase.texts.get(path, [])
-            excluded = [
+            excluded = {
                 number
                 for number, text in enumerate(lines, start=1)
                 if text.strip() and any(self.inside(name, self.line(path, number, text)) for name in rule.similar_outside)
-            ]
-            for begin, end in zip([0, *excluded], [*excluded, len(lines) + 1], strict=True):
-                stretch = "\n".join(lines[begin : end - 1])
-                tokens, numbers, line, counted = [], [], begin + 1, 0
+            }
+            cuts = sorted(bounds[path] | excluded | {number + 1 for number in excluded} | {1, len(lines) + 1})
+            for first, after in zip(cuts, cuts[1:]):
+                if first in excluded:
+                    continue
+                stretch = "\n".join(lines[first - 1 : after - 1])
+                tokens, numbers, line, counted = [], [], first, 0
                 for token in code_tokens(stretch):
                     line += stretch.count("\n", counted, token.start())
                     counted = token.start()

@@ -7,4 +7,4 @@ message: >-
 select:
   - line: '\S'
     after_subject: true
-    unless: ['^This reverts commit [0-9a-f]+\.$']
+    unless: ['^This reverts commit [0-9a-f]+\.$', '^[A-Za-z]+(-[A-Za-z]+)+:\s']

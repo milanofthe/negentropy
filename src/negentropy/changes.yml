@@ -316,8 +316,8 @@ changes:
     compare: more
     message: >-
       These files have more unsafe blocks, functions or implementations than at the revision. Unsafe
-      code needs an argument for its soundness, and it is not the way around a finding such as an
-      `unwrap`.
+      code needs an argument for its soundness, and it is not the way around a finding or a lint such
+      as `clippy::unwrap_used`.
     select:
       - language: rust
         rule:

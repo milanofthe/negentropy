@@ -149,6 +149,34 @@ select:
           - inside:
               stopBy: end
               kind: export_statement
+          - precedes:
+              kind: import_statement
+          - all:
+              - nthChild: 1
+              - inside:
+                  kind: program
+          - precedes:
+              all:
+                - any:
+                    - has:
+                        field: name
+                        pattern: $NAME
+                    - has:
+                        kind: variable_declarator
+                        has:
+                          field: name
+                          pattern: $NAME
+                - inside:
+                    kind: program
+                    has:
+                      kind: export_statement
+                      has:
+                        kind: export_clause
+                        has:
+                          kind: export_specifier
+                          has:
+                            field: name
+                            pattern: $NAME
   - language: rust
     detail: the file is outside the public API
     not_in: [public]

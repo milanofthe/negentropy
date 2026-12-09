@@ -10,11 +10,15 @@ from itertools import combinations
 SHINGLE_TOKENS = 6
 COMMON_SHINGLE = 64
 TOKEN = re.compile(
-    r"""//[^\n]*|/\*.*?\*/|\br(\#+)".*?"\1|\#[^\n]*|'''.*?'''|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])*'"""
+    r"""//[^\n]*|/\*.*?\*/|\br(\#+)".*?"\1|\#[^\n]*|'''.*?'''|"{3}.*?"{3}|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`"""
     r"""|[A-Za-z_][A-Za-z_0-9]*|\d\w*(?:\.(?!\.)\w*)?(?:(?<=[eE])[+-]\d\w*)?|\S""",
     re.S,
 )
-FIELD = re.compile(r"(?:pub\b(?:\s*\([^)]*\))?\s*)?((?:r#)?\w+)\s*:(?!:)\s*(.+?)(?:\s*=.*)?", re.S)
+FIELD = re.compile(
+    r"(?:(?:pub\b(?:\s*\([^)]*\))?|public|private|protected|readonly|static|declare|override)\s+)*"
+    r"((?:r#)?\w+)\??\s*:(?!:)\s*(.+?)(?:\s*=.*)?",
+    re.S,
+)
 KEPT = frozenset(
     "if else elif for while loop match return break continue in let mut fn def class try except finally raise "
     "with yield lambda not and or is as await async unsafe move ref where true false True False None".split()

@@ -51,22 +51,23 @@ similar_tokens = 120
 environment = ["NO_COLOR"]
 
 [[reported]]
-check = "unwrap"
-match = '^src/pool\.rs: .*unreachable!'
-reason = "The trait erases the result type, so the fix belongs in the crate that defines it."
+check = "environment"
+match = '^src/pool\.rs: .*SOLVER_THREADS'
+reason = "The host application sets the variable, so it is part of the interface of the library."
 ```
 
-The files under `constants` are the constants modules of the codebase. Without the key, these are
-the files `constants.rs` and `constants.py` and the files in a directory `constants`. In a constants
-module a doc comment may stay on a constant, a static or a function, also outside the paths under
-`public`, so that the measurement or the derivation stands next to the value.
+The files under `constants` are the constants modules of the codebase. Without the key, these are the
+files `constants.rs`, the Python files whose name ends in `constants.py`, such as `_constants.py`,
+and the files in a directory `constants`. In a constants module a doc comment may stay on a constant,
+a static or a function, also outside the paths under `public`, so that the measurement or the
+derivation stands next to the value.
 
-The table `budget` states how many code lines each group of paths may have, where a group is a
-glob. A code line is a line of Rust, Python, JavaScript or TypeScript that is not blank, not a comment
-and not test code. The check `budget` fails where a group has more code lines than its budget, and
-also where it has fewer, so that a change that removes lines lowers the budget in the same change.
-`negentropy budget` lowers every budget to the count of its group and never raises one. A higher
-budget is an edit of negentropy.toml by the owner.
+The table `budget` states how many code lines each group of paths may have, where a group is a glob.
+A code line is a line of Rust, Python, JavaScript, TypeScript or Svelte that is not blank, not a
+comment and not test code. The check `budget` fails where a group has more code lines than its
+budget, and also where it has fewer, so that a change that removes lines lowers the budget in the
+same change. `negentropy budget` lowers every budget to the count of its group and never raises one.
+A higher budget is an edit of negentropy.toml by the owner.
 
 The table `imports` lists the dependencies of the codebase. Each key is the prefix of an import path,
 and its value lists the globs of the paths whose code may import it, which is where the module lives
@@ -79,13 +80,15 @@ needs a key under the name that the code imports. A Python dependency compares b
 name, so a distribution with another import name, such as pyyaml with the module yaml, needs a key
 for each of the two names. Test code is not checked, and without the table the check reports nothing.
 
-The check `duplicate` reports a function that is identical to another one except for the names of
-its variables and has at least `tokens` tokens (25). It also reports a function or a stretch of code
-with at least `similar_tokens` tokens (80) of which the fraction `similar` (0.9) agrees with another
-place. Other names of variables and other line breaks do not hide a copy. It also reports a struct
-with named fields or a class with annotated fields that has at least `fields` fields (3) of which the
-fraction `similar` agrees in name and type with the fields of another one. The table `duplicate` sets
-other values for the four numbers.
+The check `duplicate` reads Rust, Python, TypeScript, JavaScript and Svelte. It reports a function
+that is identical to another one except for the names of its variables and has at least `tokens`
+tokens (25). It also reports a function or a stretch of code with at least `similar_tokens` tokens
+(80) of which the fraction `similar` (0.9) agrees with another place. A stretch does not cross the
+start or the end of a function. Other names of variables and other line breaks do not hide a copy.
+Comments are left out, and a string counts as one token. It also reports a struct with named fields,
+a class with annotated fields, an interface or an object type that has at least `fields` fields (3)
+of which the fraction `similar` agrees in name and type with the fields of another one. Code under
+`examples` is not checked. The table `duplicate` sets other values for the four numbers.
 
 An entry under `allow` is a regular expression for one check. A finding of that check is not
 reported if the expression matches its path followed by its source line, for example
@@ -123,7 +126,7 @@ change names its second use or inlines it.
 
 negentropy runs in two places. It installs no hooks and never runs by itself.
 
-- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.18.0` after a checkout with
+- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.19.0` after a checkout with
   `fetch-depth: 0`. The step writes the report and the list of `negentropy changes` to the summary of
   the run.
 - By hand in a checkout, `negentropy check` reports the whole codebase. `negentropy check --against
