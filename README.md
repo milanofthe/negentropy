@@ -126,7 +126,7 @@ change names its second use or inlines it.
 
 negentropy runs in two places. It installs no hooks and never runs by itself.
 
-- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.19.0` after a checkout with
+- In CI before a merge, add the step `uses: milanofthe/negentropy@v1.19.1` after a checkout with
   `fetch-depth: 0`. The step writes the report and the list of `negentropy changes` to the summary of
   the run.
 - By hand in a checkout, `negentropy check` reports the whole codebase. `negentropy check --against
