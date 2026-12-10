@@ -6,7 +6,14 @@ runs:
     - shell: bash
       run: pipx install "$GITHUB_ACTION_PATH"
     - shell: bash
-      run: negentropy check | tee -a "$GITHUB_STEP_SUMMARY"
+      env:
+        BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || github.event.before }}
+      run: |
+        if [ -n "$BASE" ] && git rev-parse -q --verify "$BASE^{commit}" > /dev/null; then
+          negentropy check --against "$BASE" | tee -a "$GITHUB_STEP_SUMMARY"
+        else
+          negentropy check | tee -a "$GITHUB_STEP_SUMMARY"
+        fi
     - shell: bash
       if: github.event_name == 'pull_request'
       env:
